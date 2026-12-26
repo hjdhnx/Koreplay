@@ -116,3 +116,50 @@
   频道、长按菜单只接首页、内容匹配因 VodItem 不带 vod_player 靠
   站源类型标签、openMedia 起播靠线路/集排序首位、音乐胶囊布局
   位置以用户拖动为准。
+
+## VodPlus VPM 模块系统（第三批：代理、VPN 与浏览器）
+
+- 内部代理（SDK 8 `env.proxy()`，仅 kind 含 `proxy` 的模块）：
+  模块内核在回环端口提供 HTTP 代理并调用 `connected(port, vpn)`
+  后，宿主探活端口再接管自有网络栈——爬虫/宿主请求（catvod
+  OkHttp、OkGoHelper 客户端）配置 proxy 规则优先、未命中走模块
+  代理；播放器（media3 OkHttp 数据源）经专用选择器只走模块代理、
+  不叠加配置规则；图片（Coil/Ktor 系统引擎）不经模块代理。
+  回环、局域网与模块声明的 bypass/excluded 域名直连；同一时间
+  只有一个模块代理生效。停用、卸载、换包或 `disconnected()`
+  立即撤销路由并通知 `stopProxy()`；`resumeInternal` 记录的恢复
+  意愿在宿主就绪/重新启用时经 `onProxySettingsChanged()` 通知
+  模块自行拉起内核，宿主不替模块启动内核、不在后台申请授权。
+  无模块代理时网络行为与接入前一致。引擎本地流代理
+  `CrawlerEngine.proxy(protocol, params)` 已接入宿主 `/proxy`
+  分发（protocol 为 do 参数，js/py/danmu 既有协议不抢占，
+  不接管返回 null 继续 jar 链路）。
+- 设备 VPN（kind 含 `vpn`）：宿主注册受
+  `android.permission.BIND_VPN_SERVICE` 保护的 `VpmVpnService`
+  （`android.net.VpnService` intent-filter，Android 14+ 使用
+  `systemExempted` 前台服务类型并声明对应权限，低版本普通
+  前台服务；targetSdk 28 下通知不强制运行时申请）。模块只实现
+  协议与数据转发（`createVpn()` 会话），不注册 Service、不装
+  伴生 APK；宿主没有内置服务器、协议或转发算法。系统授权仅在
+  用户于可见页面主动点击连接时经 `VpnService.prepare` 申请，
+  取消不启动服务；安装、启用、后台恢复都不弹授权、不静默连接，
+  不启用系统始终开启 VPN。同一宿主只有一个 VPN 会话，再次连接
+  关闭旧会话；通知栏「断开」、页面 stop、停用、卸载与系统撤销
+  都会释放 TUN 并串行 close 会话（用户主动断开/撤销先派发
+  `onDisconnected()`）。账号密钥只从模块私有存储读取，不进
+  日志与通知。
+- VPN 恢复（SDK 12 `vpn.restore`，本批新增声明）：仅用户在可见
+  页面显式 `allowRestore(true)` 且上次实际成功建立 TUN 的同一
+  发布者模块可恢复；`env.vpn().restore()` 在宿主前台、已有系统
+  授权、无其它 VPN 占用时才受理，其余返回 DISABLED /
+  NOT_AUTHORIZED / NOT_FOREGROUND / BUSY / UNAVAILABLE，禁止
+  后台申请授权与循环拉起。主动断开、停用、卸载取消恢复意愿；
+  更新换包保留许可。`supports()` 本批仅新增 `vpn.restore`
+  （代理/浏览器为 kind 驱动，无能力名）。
+- 浏览器会话（SDK 6，kind 含 `browser`）：浏览器运行时与
+  Cookie 存储归模块所有，宿主按调用方 owner 登记独立会话并
+  执行模块 `tabLimit` 上限；会话不接入宿主 WebView 的
+  CookieManager，与宿主嗅探 WebView 不串话，Cookie 隔离由
+  模块引擎保证。停用、卸载、换包关闭该模块全部会话。没有已
+  启用 browser 模块时不提供会话，宿主保持原有 WebView 链路，
+  不伪造隔离。
