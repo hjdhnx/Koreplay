@@ -17,3 +17,23 @@
 - Trakt 不内置官方 Client ID，请在设置中填自己的 Trakt 应用。
 
 对应源码即本仓库 `feat/arm64-seed-core` 分支。
+
+## VodPlus VPM 模块系统（第一批：核心运行时）
+
+鲸落影视并行接入 VodPlus VPM 扩展运行环境（SDK 12，兼容 SDK 3–12），
+与自有 koreplugin 插件系统互不影响：
+
+- 宿主打包 `app-mobile/libs/module-sdk.jar`（VodPlus module SDK，
+  GNU GPL v3.0 授权），混淆保留规则并入 `app-mobile/proguard-rules.pro`。
+- 运行时代码位于 `plugins/vpm` 包：安装验签（RSA 清单签名 + 逐文件
+  SHA-256）、首次信任确认、同 ID 同发布者或发布者迁移凭证、拒绝降级、
+  staging 原子切换、启用/停用/卸载（保留数据）、每模块数据/缓存/偏好隔离、
+  生命周期派发（attach/onInstall/onUpdate/onEnable/onHostReady/前后台/
+  trim memory/onDisable/onUninstall/close）、托管任务与网络事件。
+- `supports()` 本批只声明已实现能力：`lifecycle`、`lifecycle.visibility`、
+  `tasks`、`network.events`。内容源分发、详情插槽、皮肤、代理/VPN、
+  完整 PageHost 在后续批次接入，未实现能力不声明。
+- sample/porting 参考实现移植时改包名为
+  `com.github.tvbox.osc.mobile.plugins.vpm`，类加载共享名单中的原宿主包
+  前缀改为鲸落影视 VPM 宿主包；模块子进程槽位（ModuleProcessSlot）
+  本批未接入，相关意图改写已移除。
