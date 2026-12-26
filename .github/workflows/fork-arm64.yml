@@ -81,6 +81,15 @@ jobs:
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             python3 tools/ci/prepare-signing.py
+            # Secret keystore is PKCS12; convert to JKS for the signing config.
+            keytool -importkeystore -noprompt \
+              -srckeystore "$RUNNER_TEMP/koreplay-release.jks" -srcstoretype PKCS12 \
+              -srcstorepass "$ANDROID_KEYSTORE_PASSWORD" \
+              -srcalias "$ANDROID_KEY_ALIAS" -srckeypass "$ANDROID_KEY_PASSWORD" \
+              -destkeystore "$RUNNER_TEMP/whalefall-release.jks" -deststoretype JKS \
+              -deststorepass "$ANDROID_KEYSTORE_PASSWORD" \
+              -destalias "$ANDROID_KEY_ALIAS" -destkeypass "$ANDROID_KEY_PASSWORD" >/dev/null
+            sed -i "s#^storeFile=.*#storeFile=$RUNNER_TEMP/whalefall-release.jks#" keystore.properties
             echo "mode=release-secrets" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::ANDROID_KEYSTORE_* secrets not configured; generating an ephemeral signing key for this test build"
