@@ -123,20 +123,20 @@ jobs:
             "-PpythonExe=$(command -v python3)" \
             "-PpyWheelDir=$GITHUB_WORKSPACE/build/pywheels" \
             -PkoreplayArm64Only=1 \
-            -PkoreplayApplicationId=com.koreplay.mobile.hjdhnx \
-            -PkoreplayDeepLinkScheme=koreplay-hjdhnx \
+            -PkoreplayApplicationId=com.hjdhnx.whalefall \
+            -PkoreplayDeepLinkScheme=whalefall \
             "-PkoreplaySeedPlugins=$SEED_PLUGINS"
       - name: Collect and verify artifacts
         run: |
           mkdir -p dist-fork
           apk="$(find app-mobile/build/outputs/apk -name '*.apk' | head -n 1)"
           test -n "$apk"
-          cp "$apk" dist-fork/Koreplay-arm64-seed.apk
+          cp "$apk" dist-fork/WhaleFall-arm64.apk
           find app-mobile/build/outputs/mobile-plugins -path '*/arm64-v8a/*.koreplugin' \
             -exec cp {} dist-fork/ \;
           python3 - <<'PY'
           import os, zipfile
-          apk = "dist-fork/Koreplay-arm64-seed.apk"
+          apk = "dist-fork/WhaleFall-arm64.apk"
           names = zipfile.ZipFile(apk).namelist()
           libs = sorted({n.split("/")[1] for n in names if n.startswith("lib/") and n.count("/") >= 2})
           seeds = sorted(n for n in names if n.startswith("assets/koreplay/seed/"))
@@ -164,7 +164,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: koreplay-arm64-seed-${{ github.run_number }}
+          name: whalefall-arm64-${{ github.run_number }}
           path: dist-fork/
           if-no-files-found: error
       - name: Publish prerelease
@@ -172,13 +172,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="fork-arm64-${{ github.run_number }}"
-          notes="arm64-v8a only; core plugins (ui/media3/java/quickjs/python) preinstalled on first launch; applicationId com.koreplay.mobile.hjdhnx coexists with the official app. Signing: ${{ steps.signing.outputs.mode }}."
+          tag="whalefall-arm64-${{ github.run_number }}"
+          notes="arm64-v8a only; core plugins (ui/media3/java/quickjs/python) preinstalled on first launch; applicationId com.hjdhnx.whalefall. 鲸落影视 is a modified version of Koreplay under AGPL-3.0, not an official release. Source: https://github.com/hjdhnx/Koreplay/tree/feat/arm64-seed-core Signing: ${{ steps.signing.outputs.mode }}."
           if [ "${{ steps.signing.outputs.mode }}" = "ephemeral" ]; then
             notes="$notes WARNING: ephemeral signing key, test build only; it cannot upgrade builds signed with another key, and its plugins only work with this APK."
           fi
           gh release create "$tag" dist-fork/* --prerelease \
-            --title "Koreplay fork arm64 seed #$GITHUB_RUN_NUMBER" --notes "$notes"
+            --title "鲸落影视 arm64 #$GITHUB_RUN_NUMBER" --notes "$notes"
       - name: Remove signing material
         if: always()
         run: rm -f keystore.properties "$RUNNER_TEMP/fork-ephemeral.jks" "$RUNNER_TEMP/koreplay-release.jks"

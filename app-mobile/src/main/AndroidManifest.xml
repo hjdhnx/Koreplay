@@ -123,8 +123,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="ingriddaleusag-dotcom.github.io"
-                    android:path="/Koreplay-site/trakt/callback/" />
+                    android:host="hjdhnx.github.io"
+                    android:path="/WhaleFall/trakt/callback/" />
             </intent-filter>
         </activity>
 

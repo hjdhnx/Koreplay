@@ -241,7 +241,7 @@ internal fun OpenSourceStarStartupDialog(
                                 )
                             }
                             Text(
-                                text = "Koreplay Android 源码仓库 · 点亮 Star 助力 PC 端开源",
+                                text = "鲸落影视源码仓库 · 点亮 Star 支持开源",
                                 fontSize = 12.sp,
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
@@ -536,7 +536,7 @@ internal fun OpenSourceStarMarketBanner(
                                     state.unlocked -> PluginChip("已解锁", tone = PluginTone.Success)
                                     state.remaining != null -> PluginChip("还差 ${formatStarInt(state.remaining)} ★", tone = PluginTone.Accent)
                                     else -> Text(
-                                        text = "Koreplay 源码仓库",
+                                        text = "鲸落影视源码仓库",
                                         fontSize = 11.sp,
                                         color = colors.onSurfaceVariant,
                                         maxLines = 1,

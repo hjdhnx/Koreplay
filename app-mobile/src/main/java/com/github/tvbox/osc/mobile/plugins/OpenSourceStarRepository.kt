@@ -18,7 +18,7 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val OPEN_SOURCE_STAR_GOAL = 888
-internal const val OPEN_SOURCE_STAR_REPO = "ingriddaleusag-dotcom/Koreplay"
+internal const val OPEN_SOURCE_STAR_REPO = "hjdhnx/Koreplay"
 internal const val OPEN_SOURCE_STAR_URL = "https://github.com/$OPEN_SOURCE_STAR_REPO"
 internal const val OPEN_SOURCE_PLUGIN_SDK_REPO = "ingriddaleusag-dotcom/koreplay-plugin-sdk"
 internal const val OPEN_SOURCE_PLUGIN_SDK_URL = "https://github.com/$OPEN_SOURCE_PLUGIN_SDK_REPO"

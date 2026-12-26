@@ -112,9 +112,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-private const val REPO_MAIN_URL = "https://github.com/ingriddaleusag-dotcom/Koreplay"
+private const val REPO_MAIN_URL = "https://github.com/hjdhnx/Koreplay"
 private const val REPO_SDK_URL = "https://github.com/ingriddaleusag-dotcom/koreplay-plugin-sdk"
-private const val SITE_URL = "https://ingriddaleusag-dotcom.github.io/Koreplay-site/"
+private const val SITE_URL = "https://github.com/hjdhnx/Koreplay/releases"
 
 // 现代艺廊 · 珍珠白 × 极光霞彩 配色体系
 private val PearlWhite = Color(0xFFFFFFFF)
@@ -1170,7 +1170,7 @@ private fun ModernLetterCard(
                             ModernLinkCard(
                                 icon = Icons.Rounded.Code,
                                 accent = AuroraBlue,
-                                title = "主仓库 · Koreplay",
+                                title = "源码仓库 · 鲸落影视",
                                 url = REPO_MAIN_URL,
                                 highlight = true,
                                 onOpen = { onOpenUrl(REPO_MAIN_URL) },
@@ -1190,7 +1190,7 @@ private fun ModernLetterCard(
                             ModernLinkCard(
                                 icon = Icons.Rounded.Public,
                                 accent = AuroraRose,
-                                title = "官方网站 · Koreplay Site",
+                                title = "发布页 · 鲸落影视",
                                 url = SITE_URL,
                                 highlight = false,
                                 onOpen = { onOpenUrl(SITE_URL) },
