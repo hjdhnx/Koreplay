@@ -1,6 +1,6 @@
 name: Fork arm64 seed build
 
-# Fork build: arm64-v8a only, core plugins (ui/media3/java/quickjs) embedded as
+# Fork build: arm64-v8a only, core plugins (ui/media3/java/quickjs/python) embedded as
 # seed packages and preinstalled on first launch, applicationId changed so the
 # build coexists with the official app. Signing uses the ANDROID_KEYSTORE_*
 # secrets when configured; otherwise an ephemeral key is generated so CI can
@@ -33,7 +33,7 @@ jobs:
       SOURCE_DATE_EPOCH: '0'
       PYTHONHASHSEED: '0'
       ANDROID_BUILD_TOOLS: '36.0.0'
-      SEED_PLUGINS: 'ui,media3,java,quickjs'
+      SEED_PLUGINS: 'ui,media3,java,quickjs,python'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -173,7 +173,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="fork-arm64-${{ github.run_number }}"
-          notes="arm64-v8a only; core plugins (ui/media3/java/quickjs) preinstalled on first launch; applicationId com.koreplay.mobile.hjdhnx coexists with the official app. Signing: ${{ steps.signing.outputs.mode }}."
+          notes="arm64-v8a only; core plugins (ui/media3/java/quickjs/python) preinstalled on first launch; applicationId com.koreplay.mobile.hjdhnx coexists with the official app. Signing: ${{ steps.signing.outputs.mode }}."
           if [ "${{ steps.signing.outputs.mode }}" = "ephemeral" ]; then
             notes="$notes WARNING: ephemeral signing key, test build only; it cannot upgrade builds signed with another key, and its plugins only work with this APK."
           fi
