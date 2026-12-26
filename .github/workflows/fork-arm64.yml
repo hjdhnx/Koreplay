@@ -140,12 +140,16 @@ jobs:
           mkdir -p dist-fork
           apk="$(find app-mobile/build/outputs/apk -name '*.apk' | head -n 1)"
           test -n "$apk"
-          cp "$apk" dist-fork/WhaleFall-arm64.apk
+          # 产物命名照 DsPlayer: JLPlay-<ver>-b<build>-arm64.apk, 标签 v<ver>-b<build>
+          ver="$(grep -oP "versionName '\K[0-9.]+(?=')" app-mobile/build.gradle | head -n 1)"
+          test -n "$ver"
+          echo "JLPLAY_VER=$ver" >> "$GITHUB_ENV"
+          cp "$apk" "dist-fork/JLPlay-$ver-b$GITHUB_RUN_NUMBER-arm64.apk"
           find app-mobile/build/outputs/mobile-plugins -path '*/arm64-v8a/*.koreplugin' \
             -exec cp {} dist-fork/ \;
           python3 - <<'PY'
-          import os, zipfile
-          apk = "dist-fork/WhaleFall-arm64.apk"
+          import glob, zipfile
+          apk = glob.glob("dist-fork/JLPlay-*.apk")[0]
           names = zipfile.ZipFile(apk).namelist()
           libs = sorted({n.split("/")[1] for n in names if n.startswith("lib/") and n.count("/") >= 2})
           seeds = sorted(n for n in names if n.startswith("assets/koreplay/seed/"))
@@ -156,7 +160,7 @@ jobs:
                       for p in os.environ["SEED_PLUGINS"].split(",")}
           assert set(seeds) == expected, f"seed mismatch: {seeds} vs {sorted(expected)}"
           PY
-          (cd dist-fork && sha256sum * > SHA256SUMS)
+          (cd dist-fork && sha256sum JLPlay-*.apk *.koreplugin > SHA256SUMS.txt)
           {
             echo "### Fork arm64 seed build"
             echo ""
@@ -173,7 +177,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: whalefall-arm64-${{ github.run_number }}
+          name: JLPlay-${{ env.JLPLAY_VER }}-b${{ github.run_number }}-arm64
           path: dist-fork/
           if-no-files-found: error
       - name: Publish prerelease
@@ -181,13 +185,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="whalefall-arm64-${{ github.run_number }}"
+          tag="v$JLPLAY_VER-b$GITHUB_RUN_NUMBER"
           notes="arm64-v8a only; core plugins (ui/media3/java/quickjs/python) preinstalled on first launch; applicationId com.hjdhnx.whalefall. 鲸落影视 is a modified version of Koreplay under AGPL-3.0, not an official release. Source: https://github.com/hjdhnx/Koreplay/tree/feat/arm64-seed-core Signing: ${{ steps.signing.outputs.mode }}."
           if [ "${{ steps.signing.outputs.mode }}" = "ephemeral" ]; then
             notes="$notes WARNING: ephemeral signing key, test build only; it cannot upgrade builds signed with another key, and its plugins only work with this APK."
           fi
           gh release create "$tag" dist-fork/* --prerelease \
-            --title "鲸落影视 arm64 #$GITHUB_RUN_NUMBER" --notes "$notes"
+            --title "鲸落影视 JLPlay v$JLPLAY_VER-b$GITHUB_RUN_NUMBER" --notes "$notes"
       - name: Remove signing material
         if: always()
         run: rm -f keystore.properties "$RUNNER_TEMP/fork-ephemeral.jks" "$RUNNER_TEMP/koreplay-release.jks"
