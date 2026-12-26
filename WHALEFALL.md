@@ -37,3 +37,35 @@
   `com.github.tvbox.osc.mobile.plugins.vpm`，类加载共享名单中的原宿主包
   前缀改为鲸落影视 VPM 宿主包；模块子进程槽位（ModuleProcessSlot）
   本批未接入，相关意图改写已移除。
+
+## VodPlus VPM 模块系统（第二批 2a：内容源与配置）
+
+- 内容源引擎分发：core `ApiConfig` 新增 `ModuleEngineBridge` 反向桥接
+  （沿用 NodeSpiderFactory 模式），`getCSP` 顺序为 Node 源 → VPM 模块
+  （supports→create，返回 null 继续）→ 内置 js/py/jar；配置加载
+  `parseJson` 前经模块 `normalizeConfig` 归一化；换配置清引擎、
+  停用/卸载释放引擎与站源。模块异常只记日志环，不弹窗、不拖垮主流程。
+  `proxy()` 引擎先登记，代理接管在第三批。
+- 账号站源：`registerSource` 真实落到现有站源体系（key 为
+  `vpm_<模块ID>_<实例ID>`，与配置站源合并展示/搜索，配置切换不清掉，
+  停用/卸载移除）；独占配置地址 `vpm://模块ID/vod` 由 core 加载时
+  经桥接读回落盘内容。
+- CatalogHost：sites/home/category/search/detail/recommend 映射现有
+  Spider（type 3/Node/VPM）与 type 0 XML / type 1 JSON 站源请求，
+  字段按 SDK 10 文档适配；liveGroups/programs/liveLines 映射直播
+  分组、EPG 与直播配置列表；history/favorites 映射 Room 历史与收藏。
+- ConfigHost：snapshot 与 saveConfig/selectConfig/deleteConfig/
+  selectSite/selectVodLine/selectLiveLine/selectParse/selectWallpaper/
+  refreshWallpaper/saveLocal/selectLocal/resetLocal 共 12 个动作映射
+  接口列表、直播配置、壁纸与本地配置目录；activateAsset/activateJson
+  512 KB 上限、记录原选择，停用/卸载/restorePrevious 仅在仍使用
+  模块配置时恢复。
+- SettingsHost：白名单设置注册表（快速搜索、首页推荐、默认播放器、
+  搜索展示、弹幕、历史合并、自动换线）映射现有 Hawk 设置；
+  theme/applyTheme/resetTheme 走现有 ThemeState 主题编解码。
+- FontHost：用户导入字体存宿主、字体包与模块声明字体从签名清单
+  fonts 读取，apply 经 `ui/theme/ModuleFontState` 应用到全局
+  Compose 排版，模块停用/卸载时若当前字体来自该模块自动恢复默认。
+- `supports()` 新增声明：`catalog`、`catalog.live`、`history`、
+  `favorites`、`settings`、`config`、`config.module`、`theme`、`fonts`
+  （连同第一批四项）。详情插槽、皮肤、代理/VPN、内容处理器仍未声明。
