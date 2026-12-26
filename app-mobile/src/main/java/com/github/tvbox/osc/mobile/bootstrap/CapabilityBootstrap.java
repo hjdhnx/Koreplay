@@ -20,6 +20,8 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.Signature;
 import java.security.cert.CertificateFactory;
@@ -171,6 +173,7 @@ public final class CapabilityBootstrap {
                 if (provided.contains(supported)) { abi = supported; break; }
             }
             if (abi == null) throw new SecurityException("Unsupported capability ABI");
+            seedBundledPlugins(context, apk, abi);
             Map<String, JSONObject> candidates = new LinkedHashMap<>();
             Map<String, byte[]> pluginKeys = new LinkedHashMap<>();
             Map<String, byte[]> pluginManifests = new LinkedHashMap<>();
@@ -893,6 +896,110 @@ public final class CapabilityBootstrap {
     private static boolean javaResource(String name) {
         return !name.startsWith("assets/") && !name.startsWith("lib/") && !name.startsWith("res/")
                 && !name.equals("resources.arsc") && !name.equals("AndroidManifest.xml");
+    }
+
+    /**
+     * Fork builds embed selected signed plugin packages under assets/koreplay/seed/.
+     * Install them through the same validation as a manual install so the first launch
+     * already has the bundled capabilities. A plugin the user removed stays removed:
+     * the marker records every id that was ever seeded. An existing newer install is
+     * never downgraded; a newer seed replaces an older install on APK upgrade.
+     */
+    private static void seedBundledPlugins(Context context, ZipFile apk, String abi) {
+        String prefix = "assets/koreplay/seed/";
+        String suffix = "-" + abi + ".koreplugin";
+        List<ZipEntry> seeds = new ArrayList<>();
+        Enumeration<? extends ZipEntry> entries = apk.entries();
+        while (entries.hasMoreElements()) {
+            ZipEntry entry = entries.nextElement();
+            if (!entry.isDirectory() && entry.getName().startsWith(prefix) && entry.getName().endsWith(suffix)) {
+                seeds.add(entry);
+            }
+        }
+        if (seeds.isEmpty()) return;
+        File root = new File(context.getNoBackupFilesDir(), "plugins");
+        if (!root.isDirectory() && !root.mkdirs()) return;
+        File markerFile = new File(root, ".seeded.json");
+        JSONObject seeded = new JSONObject();
+        try {
+            if (markerFile.isFile()) seeded = new JSONObject(new String(readFile(markerFile), StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+            seeded = new JSONObject();
+        }
+        boolean markerChanged = false;
+        for (ZipEntry seed : seeds) {
+            String fileName = seed.getName().substring(prefix.length());
+            String id = fileName.substring(0, fileName.length() - suffix.length());
+            File destination = new File(root, fileName);
+            File temporary = null;
+            try {
+                temporary = File.createTempFile("seed-", ".koreplugin", root);
+                try (InputStream input = apk.getInputStream(seed);
+                     FileOutputStream output = new FileOutputStream(temporary)) {
+                    byte[] buffer = new byte[65536];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    output.getFD().sync();
+                }
+                JSONObject seedManifest = PluginPackageInstaller.validate(context, temporary).manifest;
+                if (!id.equals(seedManifest.getString("pluginId"))) {
+                    throw new SecurityException("Seed plugin identity mismatch");
+                }
+                String seedVersion = seedManifest.optString("pluginVersion", "0");
+                if (destination.isFile()) {
+                    String installedVersion = null;
+                    try {
+                        installedVersion = PluginPackageInstaller.validate(context, destination)
+                                .manifest.optString("pluginVersion", "0");
+                    } catch (Exception invalid) {
+                        // A broken install is replaced by the bundled copy below.
+                    }
+                    if (installedVersion != null && compareVersions(installedVersion, seedVersion) >= 0) {
+                        if (!seeded.has(id)) { seeded.put(id, seedVersion); markerChanged = true; }
+                        continue;
+                    }
+                } else if (seeded.has(id)) {
+                    continue;
+                }
+                Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                temporary = null;
+                seeded.put(id, seedVersion);
+                markerChanged = true;
+                android.util.Log.i("CapabilityBootstrap", "Seeded bundled plugin " + id + " " + seedVersion);
+            } catch (Exception failure) {
+                // A bad seed must not block startup; the plugin can still be installed manually.
+                android.util.Log.e("CapabilityBootstrap", "Rejected seed plugin " + id, failure);
+            } finally {
+                if (temporary != null && temporary.exists()) temporary.delete();
+            }
+        }
+        if (markerChanged) {
+            try {
+                File temporary = File.createTempFile("seeded-", ".json", root);
+                try (FileOutputStream output = new FileOutputStream(temporary)) {
+                    output.write(seeded.toString().getBytes(StandardCharsets.UTF_8));
+                    output.getFD().sync();
+                }
+                Files.move(temporary.toPath(), markerFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception failure) {
+                android.util.Log.e("CapabilityBootstrap", "Cannot record seeded plugins", failure);
+            }
+        }
+    }
+
+    private static int compareVersions(String left, String right) {
+        String[] a = left.split("\\.");
+        String[] b = right.split("\\.");
+        for (int i = 0; i < Math.max(a.length, b.length); i++) {
+            long x = i < a.length ? parseVersionPart(a[i]) : 0;
+            long y = i < b.length ? parseVersionPart(b[i]) : 0;
+            if (x != y) return Long.compare(x, y);
+        }
+        return 0;
+    }
+
+    private static long parseVersionPart(String part) {
+        try { return Long.parseLong(part); } catch (NumberFormatException ignored) { return 0; }
     }
 
     private static byte[] readFile(File file) throws IOException {

@@ -39,12 +39,20 @@ def productPackageVersionCode = { String productVersion ->
 }
 def debugPackageVersionCode = providers.gradleProperty('mobileVersionCode').map { it.toInteger() }.orElse(19)
 
+// Fork build switches (all optional; defaults keep the official build unchanged):
+//   -PkoreplayArm64Only=1                      package arm64-v8a only
+//   -PkoreplayApplicationId=<id>               coexist with the official app
+//   -PkoreplayDeepLinkScheme=<scheme>          deep-link scheme for the fork build
+//   -PkoreplaySeedPlugins=ui,media3,...        plugins preinstalled from APK seed assets
+def koreplayArm64Only = providers.gradleProperty('koreplayArm64Only').orNull == '1'
+def koreplayAbis = koreplayArm64Only ? ['arm64-v8a'] : ['armeabi-v7a', 'arm64-v8a']
+
 android {
     compileSdk 37
     namespace 'com.github.tvbox.osc.mobile'
     defaultConfig {
         missingDimensionStrategy 'playbackEngine', 'media3'
-        applicationId 'com.koreplay.mobile'
+        applicationId providers.gradleProperty('koreplayApplicationId').getOrElse('com.koreplay.mobile')
         targetSdk 28
         versionName '1.6.0'
         versionCode productPackageVersionCode(versionName)
@@ -53,7 +61,7 @@ android {
         multiDexEnabled true
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         // 外部回调链接 koreplay://（OAuthCallbackActivity）；debug 包用 koreplay-debug，和正式包同时安装不冲突
-        manifestPlaceholders = [deepLinkScheme: 'koreplay']
+        manifestPlaceholders = [deepLinkScheme: providers.gradleProperty('koreplayDeepLinkScheme').getOrElse('koreplay')]
     }
 
     packaging {
@@ -90,8 +98,9 @@ android {
             dimension "mode"
             minSdk 26
             ndk {
-                // The host APK and its runtime plugins cover both supported ARM ABIs.
-                abiFilters 'armeabi-v7a', 'arm64-v8a'
+                // The host APK and its runtime plugins cover both supported ARM ABIs,
+                // unless the fork build restricts packaging to arm64-v8a.
+                abiFilters(*koreplayAbis)
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), rootProject.file('app-mobile/proguard-rules.pro'), rootProject.file('core/proguard-python.pro')
         }

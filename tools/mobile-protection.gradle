@@ -243,6 +243,8 @@ abstract class SealMobileApk extends DefaultTask {
     @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getPluginVersionsFile()
     @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getResourceSymbolsFile()
     @InputDirectory @Optional @PathSensitive(PathSensitivity.RELATIVE) abstract DirectoryProperty getExtensionSources()
+    /** Comma-separated plugin ids to also embed in the APK as seed packages (fork builds). */
+    @Input @Optional abstract Property<String> getSeedPlugins()
     @Internal abstract Property<Object> getTransformationRequest()
 
     /** id → [title, description] from ext/<id>/plugin.properties; every ext package must have one. */
@@ -278,6 +280,7 @@ abstract class SealMobileApk extends DefaultTask {
         if (path ==~ /lib\/[^\/]+\/(libav[^\/]*|libsw[^\/]*|libffmpegJNI|librtmp-jni|libkoreDovi)\.so/) return 'media3'
         if (path ==~ /lib\/[^\/]+\/(libijk[^\/]*|libplayer)\.so/) return 'ijk'
         if (path == 'assets/koreplay/core.kpg') return 'host'
+        if (path.startsWith('assets/koreplay/seed/')) return 'host'
         if (path.startsWith('assets/')) return 'ui'
         return 'host'
     }
@@ -972,6 +975,7 @@ name.startsWith('com.github.tvbox.osc.mobile.MobileApp') ||
                         externalSignature.initSign(key)
                         externalSignature.update(externalManifestBytes)
                         byte[] externalSignatureBytes = externalSignature.sign()
+                        def seedIds = (seedPlugins.orNull ?: '').split(',').collect { it.trim() }.findAll { it }.toSet()
                         def pluginDirectory = new File(pluginOutput, scope + '/' + abi)
                         pluginDirectory.mkdirs()
                         def artifact = new File(pluginDirectory, scope + '-' + abi + '.koreplugin')
@@ -985,6 +989,13 @@ name.startsWith('com.github.tvbox.osc.mobile.MobileApp') ||
                                 target.write(item.data)
                                 target.closeEntry()
                             }
+                        }
+                        // Fork builds preinstall selected plugins: embed the exact signed
+                        // package as an APK seed asset; first launch installs it through
+                        // the normal validation path. Only the arm64 package is seeded so
+                        // a dual-ABI host never carries both copies.
+                        if (abi == 'arm64-v8a' && seedIds.contains(scope)) {
+                            extraEntries['assets/koreplay/seed/' + scope + '-' + abi + '.koreplugin'] = artifact.bytes
                         }
                     }
                 }
@@ -1231,6 +1242,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType('release
         applicationId.set(variant.applicationId)
         variantName.set(variant.name)
         expectedCertificate.set(mobileReleaseCertificate)
+        seedPlugins.set(providers.gradleProperty('koreplaySeedPlugins').orElse(''))
         payloadSeed.set(mobilePluginMaster)
         pluginVersionsFile.set(mobilePluginVersionsFile)
         resourceSymbolsFile.set(layout.buildDirectory.file('intermediates/runtime_symbol_list/' + variant.name + '/process' + capitalized + 'Resources/R.txt'))
