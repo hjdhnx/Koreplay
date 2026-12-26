@@ -69,3 +69,50 @@
 - `supports()` 新增声明：`catalog`、`catalog.live`、`history`、
   `favorites`、`settings`、`config`、`config.module`、`theme`、`fonts`
   （连同第一批四项）。详情插槽、皮肤、代理/VPN、内容处理器仍未声明。
+
+## VodPlus VPM 模块系统（第二批 2b：详情插槽、播放器、页面与皮肤）
+
+- 详情插槽：14 个标准位置全部落点（toolbar/title/description/
+  comment/media/episodes 前后、related 推荐与页签、detail.bottom、
+  detail.content 整区替换），legacy DetailProvider 与 SDK 12
+  presentations（inline/sheet/page）双路；selection 只含展示字段与
+  线路/集名（≤65536 字符，无播放地址/凭据），祖先路径防递归、
+  层级上限 3，模块停用/换片/关详情自动释放。manageDetailSlots 时
+  皮肤自行布局，宿主不再叠加原生评论行与推荐页签，失败回退原生详情。
+- PageHost 全量：openPage/openSheet（底部面板高度规则）/openDetail/
+  play/playTrailer/openContent/openMedia、工具栏（showHostToolbar）、
+  edgeToEdge 与 safeInsets、systemBars 申请恢复、themeColors
+  （inheritHostTheme 规则）、widgets 控件库、dialogs/dialogs.catalog/
+  dialogs.detail 宿主面板、navigation entries/showAll、events 事件
+  订阅、artwork 取色、桌面快捷方式与「原始首页」动态快捷方式。
+- 播放器：DetailHost.playback/control（play/pause/stop/seek/speed/
+  fullscreen/inline/next/previous/favorite）、selectEpisode、
+  PlayerSurface 布局（inline/floating/left/right、锚点/尺寸/圆角/
+  backdrop/动画/visible，全屏与画中画宿主优先）、音乐胶囊面
+  （player.music）与 MusicHost（content.music）；播放进度经
+  engine.playback 会话上报模块（START/PROGRESS/STOP）。
+- 内容处理器：handlers 声明匹配（vod_player/类型别名/标签/mime/
+  后缀），内置类型 video/music/novel/pics/short/article 独占仲裁
+  （冲突新包保持停用、手动启用提示占用者、已启用冲突更新拒绝）；
+  ContentHost 的 queue/detail/resolve/progress/music/openOriginal
+  接入现有详情与解析链路。整剧推送 openMedia 经合成隐藏站源
+  `vpm_media_<模块ID>` 进入原生详情/播放，动态集经 MediaResolver
+  取址与 restore，缓存上限 48 部/12 MiB。
+- 皮肤：skin.exclusive 独占仲裁与切换确认、默认首页选择与转移、
+  custom/immersive 导航隐藏底栏、原首页回退与桌面「原始首页」、
+  ui.bundled 独立资源（runtime-resources.apk，包号 0x7e）上下文、
+  模块 tabs 进底栏、长按菜单（menus，首页 vod 位置）。
+- `supports()` 新增声明：`slots`、`page.toolbar`、`page.edgeToEdge`、
+  `ui.bundled`、`ui.themeColors`、`skin.exclusive`、
+  `content.handlers`、`content.music`、`dialogs`、`dialogs.catalog`、
+  `dialogs.detail`、`catalog.loading`、`menus`、`media.push.series`、
+  `media.resolve`、`navigation`、`home`、`events`、
+  `detail.related.tabs`、`detail.recommendations`、
+  `detail.comment.actions`、`detail.slots`、`detail.playback`、
+  `detail.trailer`、`detail.content`、`detail.sheet`、
+  `player.surface`、`player.music`、`artwork.palette`。
+  仅 `vpn.restore` 与代理/VPN/浏览器留待第三批，未声明。
+- 取舍：vod.sites 只切首页（站源弹窗在首页内部）、openLive 不定位
+  频道、长按菜单只接首页、内容匹配因 VodItem 不带 vod_player 靠
+  站源类型标签、openMedia 起播靠线路/集排序首位、音乐胶囊布局
+  位置以用户拖动为准。
