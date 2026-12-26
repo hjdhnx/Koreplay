@@ -941,7 +941,7 @@ public final class CapabilityBootstrap {
                     while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                     output.getFD().sync();
                 }
-                JSONObject seedManifest = PluginPackageInstaller.validate(context, temporary).manifest;
+                JSONObject seedManifest = PluginPackageInstaller.validate(context, temporary).getManifest();
                 if (!id.equals(seedManifest.getString("pluginId"))) {
                     throw new SecurityException("Seed plugin identity mismatch");
                 }
@@ -950,7 +950,7 @@ public final class CapabilityBootstrap {
                     String installedVersion = null;
                     try {
                         installedVersion = PluginPackageInstaller.validate(context, destination)
-                                .manifest.optString("pluginVersion", "0");
+                                .getManifest().optString("pluginVersion", "0");
                     } catch (Exception invalid) {
                         // A broken install is replaced by the bundled copy below.
                     }
