@@ -26,7 +26,12 @@ extern "C" bool kpDecryptGcm(const unsigned char *key, int keyLength, const unsi
 // usable string, and the master is rebuilt from the certificate the running APK actually carries.
 namespace {
 
-const char *kPackageName = "com.koreplay.mobile";
+// Fork builds use a different applicationId to coexist with the official app;
+// the expected package name is injected at build time (see CMakeLists.txt).
+#ifndef KOREPLAY_PACKAGE_NAME
+#define KOREPLAY_PACKAGE_NAME "com.koreplay.mobile"
+#endif
+const char *kPackageName = KOREPLAY_PACKAGE_NAME;
 const int kFragmentSize = 4;
 
 unsigned char xtime(unsigned char value) {

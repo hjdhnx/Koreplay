@@ -27,6 +27,10 @@ if(KOREPLAY_OLLVM_ABI_LIST AND ANDROID_ABI IN_LIST KOREPLAY_OLLVM_ABI_LIST)
     message(STATUS "mobile_guard for ${ANDROID_ABI} 交给混淆工具链：${KOREPLAY_OLLVM_ABI_LIST}")
 else()
     add_library(mobile_guard SHARED mobile_guard.cpp guard_cipher.cpp)
+    if(NOT KOREPLAY_PACKAGE_NAME)
+        set(KOREPLAY_PACKAGE_NAME "com.koreplay.mobile")
+    endif()
+    target_compile_definitions(mobile_guard PRIVATE KOREPLAY_PACKAGE_NAME="${KOREPLAY_PACKAGE_NAME}")
     target_compile_options(mobile_guard PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden -O2
         -ffile-prefix-map==. -ffile-prefix-map==.)
     # 稳定的 build id 让同一份源码重编出同样的字节：guard 哈希变，已装插件就会失效

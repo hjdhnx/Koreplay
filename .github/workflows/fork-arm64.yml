@@ -168,7 +168,7 @@ jobs:
           path: dist-fork/
           if-no-files-found: error
       - name: Publish prerelease
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release || github.ref == 'refs/heads/feat/arm64-seed-core'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
