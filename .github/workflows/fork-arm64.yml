@@ -148,7 +148,7 @@ jobs:
           find app-mobile/build/outputs/mobile-plugins -path '*/arm64-v8a/*.koreplugin' \
             -exec cp {} dist-fork/ \;
           python3 - <<'PY'
-          import glob, zipfile
+          import glob, os, zipfile
           apk = glob.glob("dist-fork/JLPlay-*.apk")[0]
           names = zipfile.ZipFile(apk).namelist()
           libs = sorted({n.split("/")[1] for n in names if n.startswith("lib/") and n.count("/") >= 2})
