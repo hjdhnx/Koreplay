@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,10 +31,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -257,6 +260,69 @@ internal fun PluginChip(text: String, tone: PluginTone = PluginTone.Neutral, ico
     ) {
         if (icon != null) { Icon(icon, null, Modifier.size(12.dp), tint = color); Spacer(Modifier.width(3.dp)) }
         Text(text, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * 模块/插件长描述：默认只占 [collapsedLines] 行，溢出时才给「展开/收起」，
+ * 短描述不出现按钮。展开状态按 [stateKey]（调用方传模块/条目 id）保存，
+ * 列表滚动回收、重组后仍归各自条目，不串状态。
+ * 展示前先规整空白：统一换行、去行尾空白、连续空行最多保留一个，
+ * 免得 manifest 里塞的更新日志空行把卡片撑高。
+ */
+@Composable
+internal fun ExpandablePluginDescription(
+    text: String,
+    stateKey: String,
+    modifier: Modifier = Modifier,
+    collapsedLines: Int = 3,
+    fontSize: TextUnit = 13.sp,
+    lineHeight: TextUnit = 19.sp,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    val normalized = remember(text) {
+        text.replace("\r\n", "\n").replace('\r', '\n')
+            .lines().joinToString("\n") { it.trimEnd() }
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+    }
+    var expanded by rememberSaveable(stateKey, normalized.hashCode()) { mutableStateOf(false) }
+    var overflowing by remember(stateKey, normalized.hashCode()) { mutableStateOf(false) }
+    if (normalized.isBlank()) return
+    Column(modifier) {
+        Text(
+            normalized,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            color = color,
+            maxLines = if (expanded) Int.MAX_VALUE else collapsedLines,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { result -> if (!expanded) overflowing = result.hasVisualOverflow },
+        )
+        if (overflowing || expanded) {
+            Row(
+                Modifier
+                    .padding(top = 2.dp)
+                    .clip(themedShape(6.dp))
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .padding(horizontal = 2.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (expanded) "收起" else "展开",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Icon(
+                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
 

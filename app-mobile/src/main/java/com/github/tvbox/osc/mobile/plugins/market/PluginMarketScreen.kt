@@ -567,16 +567,13 @@ private fun MarketEntryCard(
                     if (entry.kind == "host") PluginChip("本体", tone = PluginTone.Accent)
                     if (entry.kind == "vpm") PluginChip("模块", tone = PluginTone.Accent)
                 }
-                if (entry.description.isNotBlank()) {
-                    Text(
-                        entry.description,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                ExpandablePluginDescription(
+                    text = entry.description,
+                    stateKey = "market-card:${entry.kind}:${entry.id}",
+                    collapsedLines = 2,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
                 Row(
                     Modifier.padding(top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,

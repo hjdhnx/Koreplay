@@ -138,14 +138,13 @@ internal fun MarketDetailPanel(
                 }
             }
 
-            if (entry.description.isNotBlank()) {
-                Text(
-                    entry.description,
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    color = colors.onSurfaceVariant,
-                )
-            }
+            ExpandablePluginDescription(
+                text = entry.description,
+                stateKey = "market-detail:${entry.kind}:${entry.id}",
+                collapsedLines = 6,
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+            )
 
             // Version & architecture selector block
             Surface(
@@ -282,7 +281,13 @@ internal fun MarketDetailPanel(
                                 Icon(Icons.Rounded.Notes, null, Modifier.size(16.dp), tint = colors.primary)
                                 Text("版本说明", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
                             }
-                            Text(release.notes, fontSize = 13.sp, lineHeight = 21.sp, color = colors.onSurfaceVariant)
+                            ExpandablePluginDescription(
+                                text = release.notes,
+                                stateKey = "market-notes:${entry.kind}:${entry.id}:${release.version}:${release.abi}",
+                                collapsedLines = 6,
+                                fontSize = 13.sp,
+                                lineHeight = 21.sp,
+                            )
                         }
                     }
                 }

@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.tvbox.osc.mobile.plugins.ExpandablePluginDescription
 import com.github.tvbox.osc.mobile.plugins.PluginCard
 import com.github.tvbox.osc.mobile.plugins.PluginChip
 import com.github.tvbox.osc.mobile.plugins.PluginEmptyState
@@ -158,13 +159,10 @@ internal fun VpmExtensionsScreen() {
                             }
                             if (module.description.isNotBlank()) {
                                 Spacer(Modifier.height(10.dp))
-                                Text(
-                                    module.description,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                ExpandablePluginDescription(
+                                    text = module.description,
+                                    stateKey = "vpm-extensions:${module.id}:${module.version}",
+                                    collapsedLines = 2,
                                 )
                             }
                             if (tabs.size > 1) {

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.tvbox.osc.mobile.plugins.ExpandablePluginDescription
 import com.github.tvbox.osc.mobile.plugins.PluginButton
 import com.github.tvbox.osc.mobile.plugins.PluginButtonStyle
 import com.github.tvbox.osc.mobile.plugins.PluginCard
@@ -309,14 +310,13 @@ internal fun VpmManagerScreen(onBack: () -> Unit, initialUri: android.net.Uri? =
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    if (info.description.isNotBlank()) {
-                        Text(
-                            info.description,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
+                    ExpandablePluginDescription(
+                        text = info.description,
+                        stateKey = "vpm-trust:${info.id}:${info.version}",
+                        collapsedLines = 3,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         "发布者指纹",
@@ -470,11 +470,10 @@ private fun VpmModuleCard(
 
             if (module.description.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    module.description,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = colors.onSurfaceVariant,
+                ExpandablePluginDescription(
+                    text = module.description,
+                    stateKey = "vpm-installed:${module.id}:${module.version}",
+                    collapsedLines = 3,
                 )
             }
 
