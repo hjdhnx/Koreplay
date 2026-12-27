@@ -20,6 +20,9 @@
   `plugins/`（AGPL-3.0），落到 `ext/ssh`、`ext/webpages` 与本体同批构建封包，
   不内置、经自有插件市场（hjdhnx/JLPlay-market）分发；ssh 的 JSch 传输层
   构建材料在 `tools/ssh-ext/`，终端页生成物为 `ext/ssh/TerminalPageData.kt`。
+- 插件市场默认订阅源内置为自有市场
+  `https://raw.githubusercontent.com/hjdhnx/JLPlay-market/main/market/catalog.json`
+  （未内置插件与本体同批构建、同一正式签名）；用户自设或清空市场源时以用户设置为准。
 
 对应源码即本仓库 `feat/arm64-seed-core` 分支。
 

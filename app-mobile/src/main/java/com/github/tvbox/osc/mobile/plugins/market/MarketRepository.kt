@@ -40,14 +40,14 @@ import okhttp3.Response
 import org.json.JSONObject
 
 internal const val DEFAULT_SOURCE_URL =
-    "https://raw.githubusercontent.com/ingriddaleusag-dotcom/Koreplay-site/main/market/catalog.json"
+    "https://raw.githubusercontent.com/hjdhnx/JLPlay-market/main/market/catalog.json"
 
 internal class MarketRepository(private val context: Context) {
     private val preferences = context.getSharedPreferences("plugin-market", Context.MODE_PRIVATE)
     private val cache = File(context.noBackupFilesDir, "market/catalog.json")
     private val cacheLock = Any()
     private val network = MarketNetwork()
-    // 内置官方市场源：从未设置过时用它，用户改成自己的或清空都以用户为准。
+    // 内置 JLPlay 自有市场源（插件与本体同签名）：从未设置过时用它，用户改成自己的或清空都以用户为准。
     val sourceUrl: String get() = preferences.getString("source", null) ?: DEFAULT_SOURCE_URL
     val proxyPrefix: String get() = preferences.getString("proxy", "").orEmpty()
     val checkedAt: Long get() = preferences.getLong("checkedAt", 0)
