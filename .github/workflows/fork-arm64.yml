@@ -9,7 +9,7 @@ name: Fork arm64 seed build
 
 on:
   push:
-    branches: [feat/arm64-seed-core]
+    branches: [main]
   workflow_dispatch:
     inputs:
       publish_release:
