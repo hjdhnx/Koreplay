@@ -158,6 +158,15 @@ internal class MarketViewModel(application: Application) : AndroidViewModel(appl
                     pendingApkTarget = Triple(entry.id, entry.name, version.version)
                     mutableState.update { it.copy(pendingApk = true) }
                     launchPendingApk()
+                } else if (entry.kind == "vpm") {
+                    withContext(Dispatchers.IO) { repository.installVpm(downloaded, entry, version) }
+                    refreshInstalledNow()
+                    emitResult(
+                        entry,
+                        version,
+                        MarketResultStatus.SUCCESS,
+                        "${entry.name} v${version.version} 已安装完成，可在扩展模块中打开。",
+                    )
                 } else {
                     withContext(Dispatchers.IO) { repository.installPlugin(downloaded, entry, version) }
                     refreshInstalledNow()

@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.github.tvbox.osc.mobile.BuildConfig
 import com.github.tvbox.osc.mobile.plugins.PluginPackageInstaller
+import com.github.tvbox.osc.mobile.plugins.vpm.VpmRuntime
 import java.io.File
 import java.io.IOException
 import java.net.ConnectException
@@ -105,7 +106,9 @@ internal class MarketRepository(private val context: Context) {
             }
         }
         return current.copy(
-            installedVersions = installedVersionHints() + PluginPackageInstaller.installedPlugins(context).associate { it.id to it.version },
+            installedVersions = installedVersionHints() +
+                PluginPackageInstaller.installedPlugins(context).associate { it.id to it.version } +
+                VpmRuntime.modules.value.associate { it.id to it.version },
             hostVersion = identity.version,
             hostVersionCode = identity.versionCode,
             hostVersionKnown = identity.versionKnown,
@@ -150,10 +153,24 @@ internal class MarketRepository(private val context: Context) {
 
     suspend fun download(entry: MarketEntry, version: MarketVersion, prefix: String, progress: (Long, Long?) -> Unit): File =
         network.download(marketDownloadAddress(version.url, prefix), File(context.cacheDir, "market-downloads"),
-            if (entry.kind == "host") MAX_APK_BYTES else PluginPackageInstaller.MAX_PACKAGE_SIZE, progress)
+            if (entry.kind == "plugin") PluginPackageInstaller.MAX_PACKAGE_SIZE else MAX_APK_BYTES, progress)
 
     fun verifyDownload(file: File, version: MarketVersion, active: () -> Boolean = { true }) {
         verifyMarketDownload(file, version, active)
+    }
+
+    /** kind=vpm：下载包已校验 sha256，再绑定 moduleId/版本后走 VPM 模块安装（自带签名，不绑 guard）。 */
+    fun installVpm(file: File, entry: MarketEntry, version: MarketVersion) {
+        val pending = VpmRuntime.prepareInstall(Uri.fromFile(file))
+        try {
+            require(pending.info.id == entry.moduleId && pending.info.version == version.version) {
+                "模块包与所选目录条目不符，请联系市场维护者"
+            }
+        } catch (error: Throwable) {
+            VpmRuntime.discardInstall(pending)
+            throw error
+        }
+        VpmRuntime.commitInstall(pending)
     }
 
     fun installPlugin(file: File, entry: MarketEntry, version: MarketVersion) {
@@ -358,7 +375,11 @@ internal fun parseMarketCatalog(raw: String, source: String): MarketCatalog {
         val id = item.getString("id")
         require(id.matches(Regex("[a-z][a-z0-9-]{0,39}")) && ids.add(id)) { "市场插件编号无效或重复" }
         val kind = item.getString("kind")
-        require(kind == "host" || kind == "plugin") { "市场条目类型必须为 host 或 plugin" }
+        require(kind == "host" || kind == "plugin" || kind == "vpm") { "市场条目类型必须为 host、plugin 或 vpm" }
+        val moduleId = if (kind == "vpm") item.getString("moduleId") else ""
+        require(kind != "vpm" || moduleId.matches(Regex("[A-Za-z][A-Za-z0-9_-]*(?:\\.[A-Za-z][A-Za-z0-9_-]*)+"))) {
+            "vpm 条目 moduleId 无效"
+        }
         val releases = item.getJSONArray("versions")
         count += releases.length()
         require(count <= 20000) { "市场版本条目过多" }
@@ -374,7 +395,7 @@ internal fun parseMarketCatalog(raw: String, source: String): MarketCatalog {
             val url = base.resolve(value.getString("url")) ?: error("市场下载链接无效")
             val size = value.getLong("size")
             val hash = value.getString("sha256").lowercase()
-            val maximumSize = if (kind == "host") MarketRepository.MAX_APK_BYTES else PluginPackageInstaller.MAX_PACKAGE_SIZE
+            val maximumSize = if (kind == "plugin") PluginPackageInstaller.MAX_PACKAGE_SIZE else MarketRepository.MAX_APK_BYTES
             require(size in 1..maximumSize && hash.matches(Regex("[0-9a-f]{64}"))) { "市场文件大小或 SHA-256 无效" }
             val minSdk = value.optInt("minSdk", 26)
             require(minSdk in 1..10000) { "最低 Android 版本无效" }
@@ -396,7 +417,7 @@ internal fun parseMarketCatalog(raw: String, source: String): MarketCatalog {
         require(iconValue.length <= 2048) { "插件图标链接过长" }
         val icon = if (iconValue.isEmpty()) "" else base.resolve(iconValue)?.toString() ?: error("插件图标必须为 HTTP 或 HTTPS 链接")
         require(icon.length <= 4096) { "插件图标链接过长" }
-        MarketEntry(id, item.optString("name", id).take(100), kind, item.optString("description").take(4000), versions, icon)
+        MarketEntry(id, item.optString("name", id).take(100), kind, item.optString("description").take(4000), versions, icon, moduleId)
     }
     require(entries.count { it.kind == "host" } <= 1) { "一个市场只能有一个本体条目" }
     val mirrors = root.optJSONArray("mirrors")?.let { values ->

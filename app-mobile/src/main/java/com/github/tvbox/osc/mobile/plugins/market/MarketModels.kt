@@ -18,6 +18,8 @@ internal data class MarketEntry(
     val description: String = "",
     val versions: List<MarketVersion> = emptyList(),
     val icon: String = "",
+    /** kind=vpm 时模块 module.json 的 id，已装判定与安装绑定用。 */
+    val moduleId: String = "",
 )
 
 internal data class MarketVersion(
@@ -102,8 +104,11 @@ internal data class PluginMarketState(
     val ignoredHomeUpdates: Map<String, String> = emptyMap(),
 ) {
     val busy: Boolean get() = operation != MarketOperation.IDLE
-    fun installedVersion(entry: MarketEntry): String? =
-        if (entry.kind == "host") hostVersion.takeIf { hostVersionKnown && it.isNotBlank() } else installedVersions[entry.id]
+    fun installedVersion(entry: MarketEntry): String? = when (entry.kind) {
+        "host" -> hostVersion.takeIf { hostVersionKnown && it.isNotBlank() }
+        "vpm" -> installedVersions[entry.moduleId.ifBlank { entry.id }]
+        else -> installedVersions[entry.id]
+    }
 
     /** APKs may contain both ABIs; plugins must match the running process, not just the device. */
     fun compatibility(version: MarketVersion): String? {

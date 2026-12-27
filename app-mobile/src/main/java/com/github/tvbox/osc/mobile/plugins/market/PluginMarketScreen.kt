@@ -565,6 +565,7 @@ private fun MarketEntryCard(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (entry.kind == "host") PluginChip("本体", tone = PluginTone.Accent)
+                    if (entry.kind == "vpm") PluginChip("模块", tone = PluginTone.Accent)
                 }
                 if (entry.description.isNotBlank()) {
                     Text(
@@ -681,6 +682,7 @@ internal fun MarketTag(label: String, accent: Boolean = false) {
 
 internal fun marketCategory(entry: MarketEntry): String = when {
     entry.kind == "host" -> "本体"
+    entry.kind == "vpm" -> "扩展模块"
     entry.id == "ui" -> "界面"
     entry.id in setOf("java", "python", "node", "quickjs") -> "运行环境"
     entry.id in setOf("media3", "ijk") -> "播放引擎"
