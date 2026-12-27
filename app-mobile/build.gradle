@@ -285,7 +285,67 @@ androidComponents {
     }
 }
 
+// SSH extension transport (ext/ssh, ported from koreplay-plugin-sdk plugins/ssh):
+// JSch Java 8 sources are relocated into the extension package and trimmed to the
+// Android profile in tools/ssh-ext/android-jsch.gradle, then compiled as a plain jar
+// dependency so the sealing task assigns the classes to the ssh plugin by package.
+def jschSources = configurations.create('jschSources') {
+    canBeConsumed = false
+    transitive = false
+}
+dependencies.add(jschSources.name, 'com.github.mwiede:jsch:2.28.9:sources@jar')
+def jschTransportPackage = 'com.github.tvbox.osc.mobile.ext.ssh.transport.jsch'
+def jschTransportPath = jschTransportPackage.replace('.', '/')
+def jschSourceDir = layout.buildDirectory.dir('generated/jsch/java')
+def relocateJschSources = tasks.register('relocateJschSources', Sync) {
+    from({ zipTree(jschSources.singleFile) }) {
+        include 'com/jcraft/jsch/**/*.java'
+        eachFile { path = path.replace('com/jcraft/jsch', jschTransportPath) }
+        filteringCharset = 'UTF-8'
+        filter { line -> line.replace('com.jcraft.jsch', jschTransportPackage) }
+    }
+    includeEmptyDirs = false
+    into jschSourceDir
+    def profile = rootProject.file('tools/ssh-ext/android-jsch.gradle')
+    inputs.file profile
+    doLast {
+        def config = jschSourceDir.get().file(jschTransportPath + '/JSch.java').asFile
+        config.setText(androidJschProfile(config.getText('UTF-8'), jschTransportPackage), 'UTF-8')
+        def sftp = jschSourceDir.get().file(jschTransportPath + '/ChannelSftp.java').asFile
+        sftp.setText(androidSftpProfile(sftp.getText('UTF-8')), 'UTF-8')
+        // RFC 4254 section 6.7 specifies want_reply=false for window-change. Waiting for a
+        // reply on every Android keyboard resize can block all subsequent input for 8 seconds.
+        def resize = jschSourceDir.get().file(jschTransportPath + '/RequestWindowChange.java').asFile
+        def upstream = resize.getText('UTF-8')
+        def marker = 'super.request(session, channel);'
+        if (upstream.count(marker) != 1) throw new GradleException('Review JSch window-change semantics')
+        resize.setText(upstream.replace(marker, marker + '\n    setReply(false);'), 'UTF-8')
+    }
+}
+apply from: rootProject.file('tools/ssh-ext/android-jsch.gradle')
+// Compile only the transitive Java source closure of JSch and the selected class
+// literals; this excludes optional providers and desktop-only implementations.
+def compileJsch = tasks.register('compileJsch', JavaCompile) {
+    dependsOn relocateJschSources
+    source jschSourceDir.map { it.file(jschTransportPath + '/JSch.java') }
+    inputs.dir jschSourceDir
+    options.sourcepath = files(jschSourceDir)
+    options.release = 8
+    options.encoding = 'UTF-8'
+    options.incremental = false
+    options.compilerArgs.add('-implicit:class')
+    classpath = files()
+    destinationDirectory = layout.buildDirectory.dir('classes/jsch')
+}
+def jarJsch = tasks.register('jarJsch', Jar) {
+    dependsOn compileJsch
+    from compileJsch
+    archiveFileName = 'ssh-jsch.jar'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+}
+
 dependencies {
+    implementation files(jarJsch)
     testImplementation 'org.json:json:20160810'
     implementation project(":core")
     // VodPlus VPM module SDK (GPL-3.0), see WHALEFALL.md / NOTICE

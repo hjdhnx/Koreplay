@@ -319,3 +319,11 @@
 -keep class com.fongmi.legado.LegadoInteraction** { *; }
 -keep class com.fongmi.legado.LegadoImageRequest { *; }
 -keep class com.github.catvod.** { *; }
+
+# SSH extension JSch transport (ext/ssh): Session builds these classes by name
+# using getDeclaredConstructor().newInstance(); keep them like upstream
+# koreplay-plugin-sdk plugins/ssh/jsch-rules.pro.
+-keep class com.github.tvbox.osc.mobile.ext.ssh.transport.jsch.jce.** { <init>(); }
+-keep class com.github.tvbox.osc.mobile.ext.ssh.transport.jsch.DHEC256 { <init>(); }
+-keep class com.github.tvbox.osc.mobile.ext.ssh.transport.jsch.UserAuthNone { <init>(); }
+-keep class com.github.tvbox.osc.mobile.ext.ssh.transport.jsch.UserAuthPassword { <init>(); }

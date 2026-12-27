@@ -15,6 +15,11 @@
 - 构建走本仓库 GitHub CI（`.github/workflows/fork-arm64.yml`），
   使用独立签名；官方插件市场与官方签名插件不兼容。
 - Trakt 不内置官方 Client ID，请在设置中填自己的 Trakt 应用。
+- 官方市场独有的 `ssh`（SSH 管理）与 `webpages`（网页）扩展源码移植自
+  [koreplay-plugin-sdk](https://github.com/ingriddaleusag-dotcom/koreplay-plugin-sdk)
+  `plugins/`（AGPL-3.0），落到 `ext/ssh`、`ext/webpages` 与本体同批构建封包，
+  不内置、经自有插件市场（hjdhnx/JLPlay-market）分发；ssh 的 JSch 传输层
+  构建材料在 `tools/ssh-ext/`，终端页生成物为 `ext/ssh/TerminalPageData.kt`。
 
 对应源码即本仓库 `feat/arm64-seed-core` 分支。
 
