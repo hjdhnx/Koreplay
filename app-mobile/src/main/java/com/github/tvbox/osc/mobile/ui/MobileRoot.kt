@@ -1395,7 +1395,7 @@ fun MobileRoot() {
             Page.NavigationSetting, Page.PlaybackSetting, Page.WallpaperSetting,
             Page.WallpaperLibrary, Page.DanmakuStyleSetting, Page.AiSubtitle,
             Page.EpisodeRuleSetting, Page.TmdbConfig, Page.TmdbSourceMatch,
-            Page.ShortDramaSources, Page.Changelog, Page.Contributors,
+            Page.SpecialSources, Page.Changelog, Page.Contributors,
             Page.CacheManage, Page.LogSettings, Page.BackupSync -> "host.settings"
             else -> "host.vod"
         }
