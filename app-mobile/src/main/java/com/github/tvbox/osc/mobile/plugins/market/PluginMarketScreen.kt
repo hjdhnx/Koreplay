@@ -43,6 +43,9 @@ import java.util.Locale
 
 private val marketCategories = listOf("全部", "可更新", "本体", "界面", "运行环境", "播放引擎", "扩展功能")
 
+/** VPM 条目分类名，与 koreplugin 的「扩展功能」区分；仅当前市场源有 VPM 条目时才出现在筛选里。 */
+private const val MARKET_CATEGORY_VPM = "VPM 模块"
+
 /** Host-owned so the market is available before the optional UI is installed. */
 @Composable
 internal fun PluginMarketScreen(
@@ -70,13 +73,24 @@ internal fun PluginMarketScreen(
     var confirmation by remember { mutableStateOf<Pair<MarketEntry, MarketVersion>?>(null) }
 
     val entries = state.catalog?.entries.orEmpty()
+    val categories = remember(entries) {
+        if (entries.any { it.kind == "vpm" }) {
+            marketCategories.toMutableList().apply {
+                add(indexOf("扩展功能"), MARKET_CATEGORY_VPM)
+            }
+        } else {
+            marketCategories
+        }
+    }
+    // 换到没有 VPM 条目的市场源时，残留的 VPM 筛选回落到「全部」，避免空列表且无选中 chip。
+    val effectiveCategory = if (category in categories) category else "全部"
     val selected = entries.firstOrNull { it.id == selectedId }
     val architectures = remember(entries) {
         listOf("全部架构") + entries.flatMap { it.versions.map { v -> v.abi } }.distinct()
     }
-    val visible = remember(entries, query, category, architecture, state.updates) {
+    val visible = remember(entries, query, effectiveCategory, architecture, state.updates) {
         entries.filter { entry ->
-            (category == "全部" || (category == "可更新" && state.updateFor(entry) != null) || marketCategory(entry) == category) &&
+            (effectiveCategory == "全部" || (effectiveCategory == "可更新" && state.updateFor(entry) != null) || marketCategory(entry) == effectiveCategory) &&
                 (query.isBlank() || listOf(entry.name, entry.id, entry.description).any { it.contains(query.trim(), true) }) &&
                 (architecture == "全部架构" || entry.versions.any { it.abi == architecture })
         }
@@ -192,7 +206,8 @@ internal fun PluginMarketScreen(
                         )
                     }
                     MarketCategoryStrip(
-                        selected = category,
+                        categories = categories,
+                        selected = effectiveCategory,
                         updateCount = state.updates.size,
                         onSelect = { category = it; selectedId = null },
                         compact = landscape,
@@ -406,13 +421,13 @@ private fun MarketSearchBar(query: String, onChange: (String) -> Unit, modifier:
 }
 
 @Composable
-private fun MarketCategoryStrip(selected: String, updateCount: Int, onSelect: (String) -> Unit, compact: Boolean = false) {
+private fun MarketCategoryStrip(categories: List<String>, selected: String, updateCount: Int, onSelect: (String) -> Unit, compact: Boolean = false) {
     LazyRow(
         modifier = Modifier.fillMaxWidth().padding(top = if (compact) 4.dp else 10.dp, bottom = 4.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(marketCategories) { category ->
+        items(categories) { category ->
             PluginFilterPill(
                 label = category,
                 selected = category == selected,
@@ -679,7 +694,7 @@ internal fun MarketTag(label: String, accent: Boolean = false) {
 
 internal fun marketCategory(entry: MarketEntry): String = when {
     entry.kind == "host" -> "本体"
-    entry.kind == "vpm" -> "扩展模块"
+    entry.kind == "vpm" -> MARKET_CATEGORY_VPM
     entry.id == "ui" -> "界面"
     entry.id in setOf("java", "python", "node", "quickjs") -> "运行环境"
     entry.id in setOf("media3", "ijk") -> "播放引擎"

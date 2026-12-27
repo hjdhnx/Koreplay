@@ -165,7 +165,7 @@ internal class MarketViewModel(application: Application) : AndroidViewModel(appl
                         entry,
                         version,
                         MarketResultStatus.SUCCESS,
-                        "${entry.name} v${version.version} 已安装完成，可在扩展模块中打开。",
+                        "${entry.name} v${version.version} 已安装完成，可在「扩展」的 VPM 模块中打开。",
                     )
                 } else {
                     withContext(Dispatchers.IO) { repository.installPlugin(downloaded, entry, version) }
