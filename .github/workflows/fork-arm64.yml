@@ -181,12 +181,12 @@ jobs:
           path: dist-fork/
           if-no-files-found: error
       - name: Publish prerelease
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_release || github.ref == 'refs/heads/feat/arm64-seed-core'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release || github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$JLPLAY_VER-b$GITHUB_RUN_NUMBER"
-          notes="arm64-v8a only; core plugins (ui/media3/java/quickjs/python) preinstalled on first launch; applicationId com.hjdhnx.whalefall. 鲸落影视 is a modified version of Koreplay under AGPL-3.0, not an official release. Source: https://github.com/hjdhnx/Koreplay/tree/feat/arm64-seed-core Signing: ${{ steps.signing.outputs.mode }}."
+          notes="arm64-v8a only; core plugins (ui/media3/java/quickjs/python) preinstalled on first launch; applicationId com.hjdhnx.whalefall. 鲸落影视 is a modified version of Koreplay under AGPL-3.0, not an official release. Source: https://github.com/hjdhnx/Koreplay/tree/main Signing: ${{ steps.signing.outputs.mode }}."
           if [ "${{ steps.signing.outputs.mode }}" = "ephemeral" ]; then
             notes="$notes WARNING: ephemeral signing key, test build only; it cannot upgrade builds signed with another key, and its plugins only work with this APK."
           fi
