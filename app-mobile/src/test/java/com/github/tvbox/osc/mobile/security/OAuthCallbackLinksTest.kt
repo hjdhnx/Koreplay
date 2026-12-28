@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class OAuthCallbackLinksTest {
-    private val callback = "https://ingriddaleusag-dotcom.github.io/Koreplay-site/trakt/callback/"
+    private val callback = "https://hjdhnx.github.io/WhaleFall/trakt/callback/"
 
     @Test fun routesProductionCallbackWithoutChangingEncodedOAuthParameters() {
         assertEquals(
@@ -21,6 +21,9 @@ class OAuthCallbackLinksTest {
         )
         val custom = "koreplay://trakt/callback?code=test&state=kr.test"
         assertEquals(custom, OAuthCallbackLinks.route(custom, "koreplay"))
+        // 鲸落影视旧 scheme 兼容接收
+        val legacy = "whalefall://trakt/callback?code=test&state=kr.test"
+        assertEquals(legacy, OAuthCallbackLinks.route(legacy, "koreplay"))
         assertNull(OAuthCallbackLinks.route(custom, "koreplay-debug"))
     }
 
@@ -30,7 +33,7 @@ class OAuthCallbackLinksTest {
             callback.replace(".github.io", ".github.io.evil.example"),
             callback.replace(".github.io", ".github.io:8443"),
             callback.replace("https://", "https://attacker@"),
-            callback.replace("/Koreplay-site/", "/Other-site/"),
+            callback.replace("/WhaleFall/", "/Other-site/"),
             callback + "extra",
             callback.removeSuffix("/"),
             callback.replace("callback/", "%63allback/"),

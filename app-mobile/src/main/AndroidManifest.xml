@@ -165,6 +165,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="${deepLinkScheme}" />
+                <!-- 鲸落影视旧深链 scheme，兼容已发出的 whalefall:// 链接 -->
+                <data android:scheme="whalefall" />
             </intent-filter>
             <!-- Production OAuth uses this verified HTTPS link. The matching
                  assetlinks.json lives at the domain root, outside /Koreplay-site/. -->

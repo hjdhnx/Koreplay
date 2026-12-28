@@ -8,7 +8,8 @@
 ## 与上游的改动
 
 - 更名为鲸落影视，替换应用图标，applicationId 改为 `com.hjdhnx.whalefall`，
-  深链 scheme 改为 `whalefall`，可与官方版共存。
+  深链 scheme 与原版同为 `koreplay`（旧 `whalefall` scheme 兼容接收），
+  可与官方版共存安装，但点 `koreplay://` 链接时系统可能弹选择框。
 - Android 仅打包 arm64-v8a。
 - ui、media3、java、quickjs、python 插件作为 seed 包内置于 APK，
   首启经原有校验流程预装；其余插件由本仓库 Release 提供。
@@ -24,7 +25,7 @@
   `https://raw.githubusercontent.com/hjdhnx/JLPlay-market/main/market/catalog.json`
   （未内置插件与本体同批构建、同一正式签名）；用户自设或清空市场源时以用户设置为准。
 
-对应源码即本仓库 `feat/arm64-seed-core` 分支。
+对应源码即本仓库 `main` 分支。
 
 ## VodPlus VPM 模块系统（第一批：核心运行时）
 

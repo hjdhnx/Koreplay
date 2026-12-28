@@ -133,7 +133,7 @@ jobs:
             "-PpyWheelDir=$GITHUB_WORKSPACE/build/pywheels" \
             -PkoreplayArm64Only=1 \
             -PkoreplayApplicationId=com.hjdhnx.whalefall \
-            -PkoreplayDeepLinkScheme=whalefall \
+            -PkoreplayDeepLinkScheme=koreplay \
             "-PkoreplaySeedPlugins=$SEED_PLUGINS"
       - name: Collect and verify artifacts
         run: |

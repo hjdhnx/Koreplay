@@ -9,7 +9,10 @@ internal object OAuthCallbackLinks {
 
     fun route(raw: String, appScheme: String): String? {
         val uri = runCatching { URI(raw) }.getOrNull() ?: return null
-        if (uri.scheme.equals(appScheme, ignoreCase = true)) return raw
+        // 鲸落影视旧 scheme whalefall 与原版 koreplay 都接收。
+        if (uri.scheme.equals(appScheme, ignoreCase = true) ||
+            uri.scheme.equals("whalefall", ignoreCase = true)
+        ) return raw
         if (!uri.scheme.equals("https", ignoreCase = true) ||
             !uri.host.equals(HOST, ignoreCase = true) ||
             uri.rawUserInfo != null ||

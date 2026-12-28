@@ -208,8 +208,8 @@ class DeepLinkHandler(
 /** 本体接收回调链接用的 scheme：正式包 koreplay，debug 包 koreplay-debug（两者可同时安装） */
 fun deepLinkScheme(context: android.content.Context): String = when {
     context.packageName.endsWith(".debug") -> "koreplay-debug"
-    // 鲸落影视 fork build (see -PkoreplayDeepLinkScheme).
-    context.packageName.endsWith(".whalefall") -> "whalefall"
+    // 鲸落影视与原版共用 koreplay scheme（旧 whalefall scheme 仍兼容接收）。
+    context.packageName.endsWith(".whalefall") -> "koreplay"
     else -> "koreplay"
 }
 
