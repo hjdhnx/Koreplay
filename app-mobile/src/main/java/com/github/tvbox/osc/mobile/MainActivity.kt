@@ -319,6 +319,13 @@ class MainActivity : ComponentActivity(), MediaInfoProvider, me.jessyan.autosize
     private fun dispatchDeepLink(intent: Intent?): Boolean {
         val raw = intent?.dataString ?: return false
         if (intent.action != Intent.ACTION_VIEW) return false
+        // 深链安装 VPM 模块：koreplay://vpm/install?url=<.vpm 直链>
+        com.github.tvbox.osc.mobile.plugins.vpm.VpmDeepLink.parse(raw)?.let { link ->
+            startActivity(
+                com.github.tvbox.osc.mobile.plugins.vpm.VpmInstallActivity.intent(this, link),
+            )
+            return true
+        }
         val route = com.github.tvbox.osc.mobile.security.OAuthCallbackLinks.route(
             raw, com.github.tvbox.osc.mobile.extension.deepLinkScheme(this),
         ) ?: return false

@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +76,11 @@ import kotlinx.coroutines.withContext
  * 视觉复用插件管理器的 PluginUiKit（顶栏/卡片/按钮/弹窗），与原生界面保持一致。
  */
 @Composable
-internal fun VpmManagerScreen(onBack: () -> Unit, initialUri: android.net.Uri? = null) {
+internal fun VpmManagerScreen(
+    onBack: () -> Unit,
+    initialUri: android.net.Uri? = null,
+    initialInstallLink: VpmInstallLink? = null,
+) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val modules by VpmRuntime.modules.collectAsStateWithLifecycle()
@@ -86,6 +91,10 @@ internal fun VpmManagerScreen(onBack: () -> Unit, initialUri: android.net.Uri? =
     var uninstalling by remember { mutableStateOf<VpmModuleInfo?>(null) }
     var switchConfirm by remember { mutableStateOf<VpmModuleInfo?>(null) }
     var defaultConfirm by remember { mutableStateOf<VpmModuleInfo?>(null) }
+    var deepLinkConfirm by rememberSaveable(initialInstallLink?.url) {
+        mutableStateOf(initialInstallLink != null)
+    }
+    var downloadProgress by remember { mutableStateOf<Int?>(null) }
     val enabledSkin = modules.firstOrNull { it.isSkin && it.enabled }
     val defaultHome = modules.firstOrNull { it.isDefaultHome }
 
@@ -105,8 +114,7 @@ internal fun VpmManagerScreen(onBack: () -> Unit, initialUri: android.net.Uri? =
         }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun prepare(uri: android.net.Uri) {
         busy = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -125,22 +133,32 @@ internal fun VpmManagerScreen(onBack: () -> Unit, initialUri: android.net.Uri? =
         }
     }
 
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) prepare(uri)
+    }
+
     // 外部打开/分享 .vpm 文件时直接进入验签与信任确认流程。
     LaunchedEffect(initialUri) {
-        val uri = initialUri ?: return@LaunchedEffect
+        initialUri?.let { prepare(it) }
+    }
+
+    fun downloadAndPrepare(link: VpmInstallLink) {
         busy = true
-        val result = withContext(Dispatchers.IO) {
-            runCatching { VpmRuntime.prepareInstall(uri) }
-        }
-        busy = false
-        result.onSuccess { prepared ->
-            if (prepared.firstInstall || prepared.signerChanged) {
-                pending = prepared
-            } else {
-                install(prepared)
+        downloadProgress = -1
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    downloadVpmModule(context, link) { percent ->
+                        scope.launch { downloadProgress = percent }
+                    }
+                }
             }
-        }.onFailure { error ->
-            message = "无法安装：${error.message ?: error.javaClass.simpleName}"
+            downloadProgress = null
+            result.onSuccess { file -> prepare(android.net.Uri.fromFile(file)) }
+                .onFailure { error ->
+                    busy = false
+                    message = "下载失败：${error.message ?: error.javaClass.simpleName}"
+                }
         }
     }
 
@@ -257,6 +275,59 @@ internal fun VpmManagerScreen(onBack: () -> Unit, initialUri: android.net.Uri? =
                 }
             }
         }
+    }
+
+    if (deepLinkConfirm && initialInstallLink != null) {
+        val link = initialInstallLink
+        val host = runCatching { java.net.URI(link.url).host }.getOrNull().orEmpty()
+        PluginDialog(
+            onDismiss = { deepLinkConfirm = false },
+            title = "通过深链安装 VPM 模块？",
+            icon = Icons.Rounded.Extension,
+            tone = PluginTone.Accent,
+            message = "将从 $host 下载模块包，下载后验签并展示发布者指纹供确认，不会静默安装。" +
+                if (link.url.startsWith("http://", ignoreCase = true)) {
+                    "该链接为 HTTP 明文下载，请确认来源可信。"
+                } else {
+                    ""
+                },
+            confirmText = "下载并安装",
+            onConfirm = {
+                deepLinkConfirm = false
+                downloadAndPrepare(link)
+            },
+            dismissText = "取消",
+        ) {
+            Text(
+                link.url,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = colors.onSurfaceVariant,
+            )
+            if (link.sha256 != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "SHA-256：${link.sha256}",
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    downloadProgress?.let { percent ->
+        PluginDialog(
+            onDismiss = {},
+            title = "正在下载模块包",
+            icon = Icons.Rounded.Extension,
+            tone = PluginTone.Accent,
+            message = if (percent >= 0) "已下载 $percent%" else "正在连接下载地址…",
+            confirmText = null,
+            dismissText = null,
+            dismissOnTouchOutside = false,
+        )
     }
 
     pending?.let { prepared ->
@@ -536,5 +607,68 @@ private fun VpmModuleCard(
                 }
             }
         }
+    }
+}
+
+/**
+ * 深链安装的下载环节：只负责把 .vpm 直链下载到缓存并校验可选 SHA-256，
+ * 验签与信任确认仍走 [VpmRuntime.prepareInstall] 的既有流程。
+ * [onProgress] 回报 0-100 百分比，服务器未给总长时保持 -1。
+ */
+private fun downloadVpmModule(
+    context: android.content.Context,
+    link: VpmInstallLink,
+    onProgress: (Int) -> Unit,
+): java.io.File {
+    val maxBytes = 512L * 1024 * 1024
+    val dir = java.io.File(context.cacheDir, "vpm-install").apply { mkdirs() }
+    val target = java.io.File(dir, "deeplink-${System.nanoTime()}.vpm")
+    val connection = (java.net.URL(link.url).openConnection() as java.net.HttpURLConnection).apply {
+        connectTimeout = 15_000
+        readTimeout = 60_000
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "JLPlay/1.0 (Android)")
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) throw java.io.IOException("服务器返回 HTTP $code")
+        val total = connection.contentLengthLong
+        if (total > maxBytes) throw java.io.IOException("模块包超过 512 MiB 限制")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var received = 0L
+        var lastPercent = -1
+        connection.inputStream.use { input ->
+            target.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    received += count
+                    if (received > maxBytes) throw java.io.IOException("模块包超过 512 MiB 限制")
+                    digest.update(buffer, 0, count)
+                    output.write(buffer, 0, count)
+                    if (total > 0) {
+                        val percent = (received * 100 / total).toInt().coerceIn(0, 100)
+                        if (percent != lastPercent) {
+                            lastPercent = percent
+                            onProgress(percent)
+                        }
+                    }
+                }
+            }
+        }
+        if (received == 0L) throw java.io.IOException("下载内容为空")
+        if (link.sha256 != null) {
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            if (actual != link.sha256) {
+                throw java.io.IOException("SHA-256 校验不通过，已放弃安装")
+            }
+        }
+        return target
+    } catch (error: Exception) {
+        target.delete()
+        throw error
+    } finally {
+        connection.disconnect()
     }
 }

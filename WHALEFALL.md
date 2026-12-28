@@ -10,6 +10,9 @@
 - 更名为鲸落影视，替换应用图标，applicationId 改为 `com.hjdhnx.whalefall`，
   深链 scheme 与原版同为 `koreplay`（旧 `whalefall` scheme 兼容接收），
   可与官方版共存安装，但点 `koreplay://` 链接时系统可能弹选择框。
+  支持深链安装 VPM 模块：
+  `koreplay://vpm/install?url=<URL 编码的 .vpm 直链>[&sha256=<校验值>]`，
+  落地先弹来源确认，下载后验签并展示发布者指纹，不静默安装。
 - Android 仅打包 arm64-v8a。
 - ui、media3、java、quickjs、python 插件作为 seed 包内置于 APK，
   首启经原有校验流程预装；其余插件由本仓库 Release 提供。

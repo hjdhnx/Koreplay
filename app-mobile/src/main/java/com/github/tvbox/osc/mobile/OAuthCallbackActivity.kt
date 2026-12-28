@@ -30,6 +30,15 @@ class OAuthCallbackActivity : Activity() {
 
     private fun forward(source: Intent?) {
         val data = source?.data ?: return
+        // 深链安装 VPM 模块：koreplay://vpm/install?url=<.vpm 直链>
+        com.github.tvbox.osc.mobile.plugins.vpm.VpmDeepLink.parse(data.toString())?.let { link ->
+            startActivity(
+                com.github.tvbox.osc.mobile.plugins.vpm.VpmInstallActivity.intent(this, link)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            )
+            overridePendingTransition(0, 0)
+            return
+        }
         // A verified release install can receive HTTPS redirects for a co-installed
         // debug build too. Keep the existing callback-page kd. routing behavior.
         if (!packageName.endsWith(".debug") && data.scheme.equals("https", ignoreCase = true)) {
