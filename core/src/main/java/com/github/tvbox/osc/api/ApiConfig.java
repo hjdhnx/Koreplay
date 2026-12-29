@@ -788,6 +788,12 @@ public class ApiConfig {
         HistoryHelper.clearApiLineList();
     }
 
+    static String parseSiteCategory(JsonObject obj) {
+        String category = DefaultConfig.safeJsonString(obj, "category", "");
+        // 部分接口用中文键「类型」声明内容归属（如 短剧），category 为空时兼容读取。
+        return category.isEmpty() ? DefaultConfig.safeJsonString(obj, "类型", "") : category;
+    }
+
     private static  String jarCache ="true";
     private void parseJson(String apiUrl, String jsonStr) {
         ModuleEngineBridge bridge = moduleEngineBridge;
@@ -847,7 +853,7 @@ public class ApiConfig {
             sb.setTimeout(DefaultConfig.safeJsonInt(obj, "timeout", 0));
             sb.setClickSelector(DefaultConfig.safeJsonString(obj, "click", ""));
             sb.setStyle(DefaultConfig.safeJsonString(obj, "style", ""));
-            sb.setCategory(DefaultConfig.safeJsonString(obj, "category", ""));
+            sb.setCategory(parseSiteCategory(obj));
             sb.setGenre(DefaultConfig.safeJsonString(obj, "genre", ""));
             sb.setHide(DefaultConfig.safeJsonInt(obj, "hide", 0));
             sb.setHeader(DefaultConfig.safeJsonString(obj, "header", ""));
@@ -1658,6 +1664,11 @@ public class ApiConfig {
         default Object[] proxyLocal(String protocol, Map<String, String> param) {
             return null;
         }
+
+        default SourceBean findModuleSource(String key) {
+            return null;
+        }
+
     }
 
     private Object[] proxyModule(String action, Map<String, String> param) {
@@ -1674,7 +1685,6 @@ public class ApiConfig {
     }
 
     private volatile ModuleEngineBridge moduleEngineBridge;
-
     public void setModuleEngineBridge(ModuleEngineBridge bridge) {
         this.moduleEngineBridge = bridge;
     }
@@ -2111,6 +2121,18 @@ public class ApiConfig {
     public SourceBean getSource(String key) {
         SourceBean moduleSource = moduleSourceList.get(key);
         if (moduleSource != null) return moduleSource;
+        // ApiConfig can be constructed before Hawk is initialized by MobileApp.
+        // Keep the VPM registration available even when the first lookup occurs early.
+        try {
+            if (moduleEngineBridge != null) {
+                SourceBean registered = moduleEngineBridge.findModuleSource(key);
+                if (registered != null) {
+                    moduleSourceList.put(key, registered);
+                    return registered;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         if (!sourceBeanList.containsKey(key)) {
             if ("push_agent".equals(key) || "push_fallback".equals(key)) {
                 SourceBean sourceBean = new SourceBean();
@@ -2160,6 +2182,11 @@ public class ApiConfig {
 
     public ParseBean getDefaultParse() {
         return mDefaultParse;
+    }
+
+    /** 模块源可在接口初始化前注册，不能据此判断接口是否已有站点。 */
+    public boolean hasConfigSources() {
+        return !sourceBeanList.isEmpty();
     }
 
     public List<SourceBean> getSourceBeanList() {

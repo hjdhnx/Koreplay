@@ -16,7 +16,7 @@ import com.github.tvbox.osc.mobile.ui.theme.ThemeState
  * 直接进入模块管理页的验签与信任确认流程，不静默安装。
  * 深链安装（koreplay://vpm/install?url=...）也落到这里，先弹来源确认再下载。
  */
-class VpmInstallActivity : ComponentActivity() {
+class VpmInstallActivity : ComponentActivity(), me.jessyan.autosize.internal.CancelAdapt {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         showManager(extractUri(intent))

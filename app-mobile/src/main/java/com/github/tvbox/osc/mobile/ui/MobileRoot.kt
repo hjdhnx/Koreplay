@@ -4,6 +4,7 @@ package com.github.tvbox.osc.mobile.ui
 
 import com.github.tvbox.osc.mobile.reading.data.site.SpecialKind
 import com.github.tvbox.osc.mobile.reading.data.site.SpecialSources
+import com.github.tvbox.osc.mobile.extension.ReadingPushes
 
 import com.github.tvbox.osc.mobile.ui.player.rememberFullscreenRotation
 import com.github.tvbox.osc.mobile.ui.adaptive.*
@@ -569,7 +570,9 @@ fun MobileRoot() {
     val dramaSourceRevision by com.github.tvbox.osc.mobile.data.shortdrama.ShortDramaRepository.sourceRevision.collectAsStateWithLifecycle()
     var sourceCatalogRevision by remember { mutableIntStateOf(0) }
     // 分类标记来自接口，也可由用户手动归类；无合格站源时不占主导航位置。
-    val readingRevision by SpecialSources.revision.collectAsStateWithLifecycle()
+    val specialRevision by SpecialSources.revision.collectAsStateWithLifecycle()
+    val readingPushRevision by ReadingPushes.revision.collectAsStateWithLifecycle()
+    val readingRevision = specialRevision + readingPushRevision
     val (specialSites, specialCatalog) = remember(
         homeState.sites, homeState.phase, configurationReady, activeApiUrl, nodeState,
         dramaSourceRevision, readingRevision, sourceCatalogRevision,
@@ -585,7 +588,8 @@ fun MobileRoot() {
     val browseVm: com.github.tvbox.osc.mobile.data.FolderBrowseViewModel = viewModel()
     val browseState by browseVm.state.collectAsStateWithLifecycle()
 
-    val navigationItems = Tab.all.map { entry ->
+    // VPM 固定「扩展」tab 并入统一导航表（有可用模块时才出现），按 order 排在设置之前。
+    val navigationItems = (Tab.all + vpmTabEntries).sortedBy { it.order }.map { entry ->
         val missing = !SpecialSources.hasSource(entry.key, specialCatalog)
         val available = !missing && runCatching { entry.extension?.visible() ?: true }.getOrDefault(false)
         NavigationItem(entry.key, entry.label, entry.icon, entry.activeIcon, available, when {
@@ -594,11 +598,8 @@ fun MobileRoot() {
             missing -> "请在「特殊源归类」中添加${entry.label}源"
             else -> "请先启用对应插件功能"
         })
-    } + vpmTabEntries.map { entry ->
-        // VPM 固定「扩展」tab：有可用模块时才出现。
-        NavigationItem(entry.key, entry.label, entry.icon, entry.activeIcon, available = true)
     } + com.github.tvbox.osc.mobile.ui.navigation.libraryNavigationItems()
-    val availableTabs = Tab.all.filter { tabEntry ->
+    val availableTabs = (Tab.all + vpmTabEntries).sortedBy { it.order }.filter { tabEntry ->
         navigationItems.any { it.key == tabEntry.key && it.available } &&
             (!navigationConfig.enabled || tabEntry.key !in navigationConfig.hidden)
     }
@@ -606,7 +607,7 @@ fun MobileRoot() {
         if (configurationReady && !startupNavigationResolved) {
             startupNavigationResolved = true
             navigationItems.firstOrNull { it.action == null && it.key == startupNavigationKey && it.available && it.key !in navigationConfig.hidden }
-                ?.let { item -> Tab.all.firstOrNull { it.key == item.key }?.let { tab = it } }
+                ?.let { item -> availableTabs.firstOrNull { it.key == item.key }?.let { tab = it } }
         }
     }
     LaunchedEffect(navigationItems.map { it.key to it.available }, navigationConfig.hidden, navigationConfig.enabled, tab.key) {
@@ -1646,7 +1647,7 @@ fun MobileRoot() {
                 val shellLandscape = if (!customNav) shellWindow.landscape else when (navigationConfig.position) {
                     NavPosition.AUTO -> shellWindow.landscape || shellWindow.wide
                     NavPosition.BOTTOM -> false
-                    NavPosition.SIDE -> shellWindow.wide || shellWindow.landscape
+                    NavPosition.SIDE -> true
                 }
                 var hideAppNavigation by remember(tab.key) { mutableStateOf(false) }
                 val setAppNavigationHidden: (Boolean) -> Unit = remember(tab.key) {
@@ -1660,7 +1661,8 @@ fun MobileRoot() {
                     !vpmHideNavForSkin &&
                     tab.extension?.hideNavigation?.invoke() != true
                 val endRail = customNav && navigationConfig.railOnRight
-                val railSize = if (customNav) navigationConfig.railWidthDp.dp else NavRailWidth
+                val railEdgeGap = if (customNav && navigationConfig.layout != NavLayout.DOCKED) 8.dp else 0.dp
+                val railSize = if (customNav) navigationConfig.railWidthDp.dp + railEdgeGap else NavRailWidth
                 val railInset = if (shellLandscape && showNav && !endRail) railSize + safeStartInset(ignoreVisibility = true) else 0.dp
                 val railEndInset = if (shellLandscape && showNav && endRail) railSize + safeEndInset(ignoreVisibility = true) else 0.dp
                 // 首页一直保留在详情下方，安全区不随覆盖层隐藏/显示系统栏而跳变。
@@ -1701,7 +1703,7 @@ fun MobileRoot() {
                 }
                 val selectNavigation: (String) -> Unit = { key ->
                     startupNavigationResolved = true
-                    (availableTabs + Tab.Extensions).firstOrNull { it.key == key }?.let { target ->
+                    availableTabs.firstOrNull { it.key == key }?.let { target ->
                         if (target == tab && customNav && navigationConfig.reselectScrollTop) {
                             NavigationScrollRequests.request(key)
                         } else tab = target
@@ -1917,7 +1919,11 @@ fun MobileRoot() {
 
                             // VPM 固定扩展 tab：模块列表页
                             Tab.Extensions -> {
-                                com.github.tvbox.osc.mobile.plugins.vpm.VpmExtensionsScreen()
+                                Box(Modifier.fillMaxSize().tabContentPadding().padding(
+                                    bottom = if (shellLandscape) 0.dp else bottomInset ?: 76.dp,
+                                )) {
+                                    com.github.tvbox.osc.mobile.plugins.vpm.VpmExtensionsScreen()
+                                }
                             }
                             // 扩展插件登记的 tab
                             else -> {
@@ -2008,8 +2014,11 @@ fun MobileRoot() {
                         ) else androidx.compose.foundation.layout.PaddingValues(0.dp),
                         modifier = if (shellLandscape && navigationConfig.layout == NavLayout.DOCKED) Modifier.fillMaxHeight()
                         else if (shellLandscape) Modifier
-                            .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility)
-                            .padding(start = if (!endRail) safeStartInset(ignoreVisibility = true) else 0.dp, end = if (endRail) safeEndInset(ignoreVisibility = true) else 0.dp)
+                            .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
+                            .padding(
+                                start = if (!endRail) safeStartInset(ignoreVisibility = true) + railEdgeGap else 0.dp,
+                                end = if (endRail) safeEndInset(ignoreVisibility = true) + railEdgeGap else 0.dp,
+                            )
                             .padding(vertical = 8.dp)
                         else if (navigationConfig.layout == NavLayout.DOCKED) Modifier
                         else Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = navigationBottomGap),
@@ -2019,14 +2028,12 @@ fun MobileRoot() {
                     hazeState = hazeState,
                     current = tab,
                     entries = availableTabs,
-                    moduleTabs = vpmTabEntries,
                     onSelect = { startupNavigationResolved = true; tab = it },
                     modifier = Modifier.align(Alignment.CenterStart),
                 ) else if (!customNav && showNav) BottomNavBar(
                     hazeState = hazeState,
                     current = tab,
                     entries = availableTabs,
-                    moduleTabs = vpmTabEntries,
                     onSelect = { startupNavigationResolved = true; tab = it },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
@@ -2113,7 +2120,12 @@ fun MobileRoot() {
             ) {
                 val playbackSession = globalPlayer.session
                 val detailActive = page == Page.Detail && tmdbStack.isEmpty()
-                if (playbackSession == null) {
+                val book = detailState.reading
+                if (book != null) {
+                    LaunchedEffect(book) { playbackSession?.pause() }
+                    val reader = com.github.tvbox.osc.mobile.extension.MobileExtensions.registry.episodeReaders[book.kind]
+                    reader?.invoke(book, detailVm::closeReading)
+                } else if (playbackSession == null) {
                     // 仅当详情页真正处于前台（且无 TMDB 覆盖层占用）时按需准备会话，
                     // 防止底层详情页在 TMDB 起播后反复重建并抢占播放权。
                     LaunchedEffect(detailItem, detailActive) {
@@ -2132,6 +2144,8 @@ fun MobileRoot() {
                     onPlay = detailVm::play,
                     onConfirmSharedResume = detailVm::confirmSharedResume,
                     onRejectSharedResume = detailVm::rejectSharedResume,
+                    onCancelFallback = detailVm::cancelFallbackSearch,
+                    onPlaybackError = detailVm::onPlaybackError,
                     onRefreshLive = detailVm::refreshLivePlayback,
                     onPreloadProgress = detailVm::onPreloadProgress,
                     onAttachSeamlessDriver = detailVm::attachSeamlessDriver,
@@ -2474,6 +2488,12 @@ fun MobileRoot() {
                         navForward = true
                         tmdbStack = tmdbStack + TmdbRoute.Detail(id, isMovie, null)
                     },
+                    onPickSource = { route, item ->
+                        if (tmdbStack.lastOrNull() == route) {
+                            val ref = TmdbVodRef(item.sourceKey, item.vodId, item.vodName, item.pic)
+                            tmdbStack = tmdbStack.dropLast(1) + TmdbRoute.Detail(route.tmdbId, route.isMovie, ref)
+                        }
+                    },
                     onOpenEditMatch = { route -> tmdbEditMatchFor = route },
                     onSkipTmdb = { ref ->
                         // 元数据加载失败也能直接拉取站源详情，不再经过 TMDB 导航或播放流程。
@@ -2603,12 +2623,13 @@ fun MobileRoot() {
                 val shellLandscape = if (!customNav) shellWindow.landscape else when (navigationConfig.position) {
                     NavPosition.AUTO -> shellWindow.landscape || shellWindow.wide
                     NavPosition.BOTTOM -> false
-                    NavPosition.SIDE -> shellWindow.wide || shellWindow.landscape
+                    NavPosition.SIDE -> true
                 }
                 val tabsNavVisible = page == Page.Tabs && tmdbStack.isEmpty() && !homeSubPage && tab != Tab.ShortDrama
                 val hasBottomNav = tabsNavVisible && !shellLandscape
                 val endRail = customNav && navigationConfig.railOnRight
-                val railSizeDp = if (customNav) navigationConfig.railWidthDp.dp else NavRailWidth
+                val railEdgeGap = if (customNav && navigationConfig.layout != NavLayout.DOCKED) 8.dp else 0.dp
+                val railSizeDp = if (customNav) navigationConfig.railWidthDp.dp + railEdgeGap else NavRailWidth
                 val startRailDp = if (tabsNavVisible && shellLandscape && !endRail) railSizeDp else 0.dp
                 val endRailDp = if (tabsNavVisible && shellLandscape && endRail) railSizeDp else 0.dp
                 val imeBottomPx = WindowInsets.ime.getBottom(density).toFloat()
@@ -3156,6 +3177,7 @@ private fun TmdbStackHost(
     onOpenPerson: (Int) -> Unit,
     onOpenSeason: (Int, Int) -> Unit,
     onOpenItem: (Int, Boolean) -> Unit,
+    onPickSource: (TmdbRoute.Detail, com.github.tvbox.osc.mobile.ui.tmdb.SourceSearchItem) -> Unit = { _, _ -> },
     onOpenEditMatch: (TmdbRoute.Detail) -> Unit,
     onPlayVod: (TmdbVodRef, TmdbPlayMeta) -> Unit,
     onOpenPersonSheet: (Int, String?) -> Unit,
@@ -3187,6 +3209,7 @@ private fun TmdbStackHost(
             onOpenPerson = onOpenPerson,
             onOpenSeason = onOpenSeason,
             onOpenItem = onOpenItem,
+            onPickSource = onPickSource,
             onOpenEditMatch = onOpenEditMatch,
             onPlayVod = onPlayVod,
             onOpenPersonSheet = onOpenPersonSheet,
@@ -3220,6 +3243,7 @@ internal fun TmdbDetailWithPlay(
     onOpenPerson: (Int) -> Unit,
     onOpenSeason: (Int, Int) -> Unit,
     onOpenItem: (Int, Boolean) -> Unit,
+    onPickSource: (TmdbRoute.Detail, com.github.tvbox.osc.mobile.ui.tmdb.SourceSearchItem) -> Unit = { _, _ -> },
     onOpenEditMatch: (TmdbRoute.Detail) -> Unit,
     onPlayVod: (TmdbVodRef, TmdbPlayMeta) -> Unit,
     onOpenPersonSheet: (Int, String?) -> Unit,
@@ -3598,6 +3622,7 @@ internal fun TmdbDetailWithPlay(
                     onOpenPerson = onOpenPerson,
                     onOpenSeason = onOpenSeason,
                     onOpenItem = onOpenItem,
+                    onSourcePicked = { onPickSource(route, it) },
                     onOpenEditMatch = { onOpenEditMatch(route) },
                     onSkipTmdb = route.vodRef?.let { ref -> { onSkipTmdb(ref) } },
                     portraitArtwork = portraitArtwork,
@@ -3931,16 +3956,12 @@ private fun BottomNavBar(
     entries: List<Tab>,
     onSelect: (Tab) -> Unit,
     modifier: Modifier = Modifier,
-    moduleTabs: List<Tab> = emptyList(),
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val themeConfig = com.github.tvbox.osc.mobile.ui.theme.LocalThemeConfig.current
     if (themeConfig.uiStyle == com.github.tvbox.osc.mobile.ui.theme.UiStyle.MODERN) {
-        ModernLiquidNavBar(
-            hazeState, current, entries, themeConfig.navLabels,
-            onSelect, modifier, moduleTabs,
-        )
+        ModernLiquidNavBar(hazeState, current, entries, themeConfig.navLabels, onSelect, modifier)
         return
     }
     val shape = com.github.tvbox.osc.mobile.ui.theme.themedShape(30.dp)
@@ -3988,9 +4009,7 @@ private fun BottomNavBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 扩展 tab 按扩展自己的条件显示
-                val navEntries = visibleTabs(entries, moduleTabs)
-                navEntries.forEach { entry ->
+                entries.forEach { entry ->
                     val selected = entry == current
                     val tint = if (selected) scheme.primary else inactiveTint
                     Column(
@@ -4039,7 +4058,6 @@ private fun ModernLiquidNavBar(
     showLabels: Boolean,
     onSelect: (Tab) -> Unit,
     modifier: Modifier,
-    moduleTabs: List<Tab> = emptyList(),
 ) {
     val scheme = MaterialTheme.colorScheme
     val tones = com.github.tvbox.osc.mobile.ui.theme.LocalAccentTones.current
@@ -4049,8 +4067,7 @@ private fun ModernLiquidNavBar(
     val accent = if (glassLight) tones.light else tones.dark
     val idle = if (glassLight) Color.Black.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.7f)
     val shape = RoundedCornerShape(50)
-    val navEntries = visibleTabs(entries, moduleTabs)
-    val selectedIndex = navEntries.indexOf(current).coerceAtLeast(0)
+    val selectedIndex = entries.indexOf(current).coerceAtLeast(0)
 
     com.github.tvbox.osc.mobile.ui.glass.LiquidGlass(
         hazeState = hazeState,
@@ -4069,7 +4086,7 @@ private fun ModernLiquidNavBar(
     ) {
         // 高光描边由 LiquidGlass 画；内部留 4 给镜片
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
-            val itemWidth = maxWidth / navEntries.size.coerceAtLeast(1)
+            val itemWidth = maxWidth / entries.size.coerceAtLeast(1)
             val lensX by androidx.compose.animation.core.animateDpAsState(
                 itemWidth * selectedIndex,
                 androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f),
@@ -4085,7 +4102,7 @@ private fun ModernLiquidNavBar(
                     .border(0.6.dp, Color.White.copy(alpha = if (glassLight) 0.6f else 0.16f), shape),
             )
             Row(Modifier.fillMaxSize()) {
-                navEntries.forEach { entry ->
+                entries.forEach { entry ->
                     val selected = entry == current
                     LiquidNavItem(
                         entry = entry,
@@ -4106,17 +4123,6 @@ private fun Color.isLightTone(): Boolean = (red + green + blue) / 3f >= 0.5f
 /** 横屏侧边导航宽度（不含左侧安全区） */
 private val NavRailWidth = 76.dp
 
-/** 底栏/侧栏共用的可见 Tab：宿主 entries 已按特殊源/扩展可见性过滤，VPM 固定「扩展」tab 追加在设置之前 */
-private fun visibleTabs(entries: List<Tab>, moduleTabs: List<Tab> = emptyList()): List<Tab> {
-    if (moduleTabs.isEmpty()) return entries
-    val settingsAt = entries.indexOf(Tab.Settings)
-    return if (settingsAt < 0) {
-        entries + moduleTabs
-    } else {
-        entries.subList(0, settingsAt) + moduleTabs + entries.subList(settingsAt, entries.size)
-    }
-}
-
 /**
  * 横屏导航：左侧竖向玻璃胶囊，项目和底栏一致。手机横放高度很矮，
  * 胶囊高度随内容、放不下时可滚动；配色规则沿用两套底栏（现代=液态玻璃，经典=磨砂玻璃）。
@@ -4128,14 +4134,12 @@ private fun SideNavRail(
     entries: List<Tab>,
     onSelect: (Tab) -> Unit,
     modifier: Modifier,
-    moduleTabs: List<Tab> = emptyList(),
 ) {
     val scheme = MaterialTheme.colorScheme
     val themeConfig = com.github.tvbox.osc.mobile.ui.theme.LocalThemeConfig.current
     val modern = themeConfig.uiStyle == com.github.tvbox.osc.mobile.ui.theme.UiStyle.MODERN
     val tones = com.github.tvbox.osc.mobile.ui.theme.LocalAccentTones.current
     val wallpaper by com.github.tvbox.osc.mobile.ui.wallpaper.WallpaperStore.state.collectAsStateWithLifecycle()
-    val navEntries = visibleTabs(entries, moduleTabs)
     val shape = if (modern) RoundedCornerShape(50) else com.github.tvbox.osc.mobile.ui.theme.themedShape(30.dp)
     val showLabels = themeConfig.navLabels
 
@@ -4164,7 +4168,7 @@ private fun SideNavRail(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            navEntries.forEach { entry ->
+            entries.forEach { entry ->
                 val selected = entry == current
                 val tint = if (selected) accent else idle
                 Column(

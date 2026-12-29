@@ -320,6 +320,22 @@
 -keep class com.fongmi.legado.LegadoImageRequest { *; }
 -keep class com.github.catvod.** { *; }
 
+# Published UI and zhuiju binaries still call these exact descriptors.
+-keepclassmembers class com.github.tvbox.osc.mobile.ui.theme.SystemBarIcons {
+    public java.lang.Boolean getEffective();
+}
+-keepclassmembers class kotlin.collections.CollectionsKt___CollectionsKt {
+    public static java.util.List minus(java.lang.Iterable, java.lang.Iterable);
+}
+-keepclassmembers class com.github.tvbox.osc.mobile.tmdb.TmdbApi {
+    public static *** getMovieImages$default(...);
+    public static *** getTvImages$default(...);
+}
+-keepclassmembers class com.github.tvbox.osc.mobile.ui.adaptive.WindowLayoutKt {
+    public static *** bottomNavClearance-*(...);
+    public static *** tabContentPadding(...);
+}
+
 # SSH extension JSch transport (ext/ssh): Session builds these classes by name
 # using getDeclaredConstructor().newInstance(); keep them like upstream
 # koreplay-plugin-sdk plugins/ssh/jsch-rules.pro.

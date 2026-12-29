@@ -166,6 +166,7 @@ data class PlayRequest(
     /** 跨源共享记录用的 TMDB ID（详情页匹配结果），0 = 无匹配走弱身份 */
     val sharedTmdbId: Int = 0,
     val sharedSourceName: String = "",
+    val episodeReference: String = "",
     /** 命中下一集预加载 / 预缓存，首次起播失败时可静默回退实时重解析。 */
     val fromPreload: Boolean = false,
     val preloadEpisodeIndex: Int = -1,
@@ -174,6 +175,8 @@ data class PlayRequest(
     val preloadHitSummary: String = "",
     /** 非空表示 Media3 播放器已无缝过渡到该集，DetailScreen 监听到后不再重复调用 session.play()。 */
     val adoptedSeamlessToken: String? = null,
+    /** 同一次播放中切换失败线路，续播位置不受历史记录开关影响。 */
+    val recoveringPlayback: Boolean = false,
     val externalSubtitles: List<ExternalSubtitle> = emptyList(),
 )
 
@@ -231,6 +234,7 @@ enum class EpisodeDisplayMode(val label: String) {
 /** 详情页状态 */
 data class DetailUiState(
     val phase: LoadPhase = LoadPhase.Loading,
+    val searchingFallback: Boolean = false,
     val message: String = "",
     val info: DetailInfo? = null,
     val sources: List<PlaySource> = emptyList(),
@@ -247,6 +251,7 @@ data class DetailUiState(
     val summaryExpanded: Boolean = false,
     val detailLoading: Boolean = false,
     val resolving: Boolean = false,
+    val reading: EpisodeReading? = null,
     /** 内嵌播放框里正在播的地址 */
     val inlinePlay: PlayRequest? = null,
     val recommend: List<VodItem> = emptyList(),

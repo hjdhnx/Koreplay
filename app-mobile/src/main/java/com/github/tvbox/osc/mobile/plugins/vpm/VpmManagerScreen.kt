@@ -39,6 +39,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,10 +99,18 @@ internal fun VpmManagerScreen(
     val enabledSkin = modules.firstOrNull { it.isSkin && it.enabled }
     val defaultHome = modules.firstOrNull { it.isDefaultHome }
 
+    DisposableEffect(initialUri) {
+        onDispose {
+            pending?.let(VpmRuntime::discardInstall)
+            pending = null
+        }
+    }
+
     fun install(pendingInstall: VpmPendingInstall) {
+        pending = null
         busy = true
-        scope.launch {
-            val error = withContext(Dispatchers.IO) {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            val error = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
                 runCatching { VpmRuntime.commitInstall(pendingInstall) }.exceptionOrNull()
             }
             busy = false
@@ -114,27 +123,32 @@ internal fun VpmManagerScreen(
         }
     }
 
-    fun prepare(uri: android.net.Uri) {
+    suspend fun prepare(uri: android.net.Uri) {
         busy = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { VpmRuntime.prepareInstall(uri) }
+        var staged: VpmPendingInstall? = null
+        try {
+            val prepared = withContext(Dispatchers.IO) {
+                VpmRuntime.prepareInstall(uri).also { staged = it }
             }
+            if (prepared.firstInstall || prepared.signerChanged) {
+                pending = prepared
+                busy = false
+            } else {
+                install(prepared)
+            }
+            staged = null
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             busy = false
-            result.onSuccess { prepared ->
-                if (prepared.firstInstall || prepared.signerChanged) {
-                    pending = prepared
-                } else {
-                    install(prepared)
-                }
-            }.onFailure { error ->
-                message = "无法安装：${error.message ?: error.javaClass.simpleName}"
-            }
+            message = "无法安装：${error.message ?: error.javaClass.simpleName}"
+        } finally {
+            staged?.let(VpmRuntime::discardInstall)
         }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) prepare(uri)
+        if (uri != null) scope.launch { prepare(uri) }
     }
 
     // 外部打开/分享 .vpm 文件时直接进入验签与信任确认流程。
@@ -142,6 +156,7 @@ internal fun VpmManagerScreen(
         initialUri?.let { prepare(it) }
     }
 
+    // 深链 koreplay://vpm/install?url=... 确认来源后下载，再走同一套验签/信任确认。
     fun downloadAndPrepare(link: VpmInstallLink) {
         busy = true
         downloadProgress = -1
@@ -154,11 +169,13 @@ internal fun VpmManagerScreen(
                 }
             }
             downloadProgress = null
-            result.onSuccess { file -> prepare(android.net.Uri.fromFile(file)) }
-                .onFailure { error ->
-                    busy = false
-                    message = "下载失败：${error.message ?: error.javaClass.simpleName}"
-                }
+            val file = result.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                busy = false
+                message = "下载失败：${error.message ?: error.javaClass.simpleName}"
+                return@launch
+            }
+            prepare(android.net.Uri.fromFile(file))
         }
     }
 

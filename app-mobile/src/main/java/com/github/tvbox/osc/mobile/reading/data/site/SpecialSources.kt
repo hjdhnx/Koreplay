@@ -1,5 +1,7 @@
 package com.github.tvbox.osc.mobile.reading.data.site
 
+import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.mobile.extension.ReadingPushes
 import com.github.tvbox.osc.bean.SourceBean
 import com.github.tvbox.osc.mobile.data.shortdrama.ShortDramaRepository
 import com.github.tvbox.osc.mobile.node.NodeJsApiStore
@@ -25,10 +27,15 @@ enum class SpecialKind(
     fun eligible(source: SourceBean): Boolean {
         if (source.hide == 1 || source.key.isBlank()) return false
         if (this == Drama) return true
-        val api = source.api.trim().lowercase()
-        return (api.startsWith("https://") || api.startsWith("http://")) &&
-            api.substringAfter("://").substringBefore('/').isNotBlank() &&
-            !api.substringBefore('?').endsWith(".js") && "do=php" !in api
+        if (source.isPush) return false
+        val api = source.api.trim()
+        if (api.isEmpty()) return false
+        if (source.type == 3 || ApiConfig.isNodeJsSource(source)) return true
+        val lower = api.lowercase()
+        return ((lower.startsWith("https://") || lower.startsWith("http://")) &&
+            lower.substringAfter("://").substringBefore('/').isNotBlank()) ||
+            (lower.startsWith("//") && lower.removePrefix("//").substringBefore('/').isNotBlank()) ||
+            lower.startsWith("/")
     }
 
     fun automatic(source: SourceBean): Boolean {
@@ -36,7 +43,7 @@ enum class SpecialKind(
         val name = source.name.ifBlank { source.key }
         if (source.category.trim().lowercase() in tags || source.genre.trim().lowercase() in tags) return true
         if (listOf("动漫", "動漫", "番剧", "番劇").any { name.contains(it) }) return false
-        return markers.any { name.contains(it) } && source.api.contains("/api/")
+        return markers.any { name.contains(it) }
     }
 
     fun selected(sources: List<SourceBean>, manual: Set<String>): List<SourceBean> =
@@ -75,7 +82,8 @@ object SpecialSources {
 
     fun hasSource(tabKey: String, catalog: Map<SpecialKind, List<SourceBean>>): Boolean {
         val kind = SpecialKind.entries.firstOrNull { it.tabKey == tabKey } ?: return true
-        return !catalog[kind].isNullOrEmpty()
+        if (!catalog[kind].isNullOrEmpty()) return true
+        return !ReadingPushes.bridge?.sources(kind.name.lowercase()).isNullOrEmpty()
     }
 
     fun catalog(sites: List<SourceBean>): Map<SpecialKind, List<SourceBean>> {

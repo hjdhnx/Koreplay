@@ -55,7 +55,7 @@ android {
         missingDimensionStrategy 'playbackEngine', 'media3'
         applicationId koreplayApplicationId
         targetSdk 28
-        versionName '1.6.0'
+        versionName '2.0.0'
         versionCode productPackageVersionCode(versionName)
         buildConfigField 'String', 'HOST_COMPONENT_VERSION', '"' + hostComponentVersion + '"'
         buildConfigField 'int', 'HOST_COMPONENT_VERSION_CODE', hostComponentVersionCode.toString()
@@ -349,6 +349,9 @@ dependencies {
     testImplementation 'org.json:json:20160810'
     implementation project(":core")
     // VodPlus VPM module SDK (GPL-3.0), see WHALEFALL.md / NOTICE
+    // 官方协议：ModuleUi 由宿主提供 Material 组件（版本与官方 host-api.gradle 对齐），
+    // 模块以 compileOnly 链接、不打包。缺失时用 ModuleUi 的模块建页即 NoClassDefFoundError。
+    implementation 'com.google.android.material:material:1.13.0'
     implementation files('libs/module-sdk.jar')
 
     implementation platform('androidx.compose:compose-bom:2026.09.00')
@@ -403,9 +406,9 @@ def syncChangelog = tasks.register('syncChangelog') {
         sb << '    data class Entry(val hash: String, val date: String, val message: String)\n\n'
         sb << '    val entries: List<Entry> = listOf(\n'
         def count = 0
-        text.readLines().findAll { it.trim() }.findAll { !it.split('\\|', 3)[2].startsWith('chore:') }.each { line ->
+        text.readLines().each { line ->
             def parts = line.split('\\|', 3)
-            if (parts.length == 3) {
+            if (parts.length == 3 && !parts[2].startsWith('chore:')) {
                 def message = parts[2].replace('\\', '\\\\').replace('"', '\\"')
                 sb << '        Entry("' << parts[0] << '", "' << parts[1] << '", "' << message << '"),\n'
                 count++

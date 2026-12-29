@@ -381,7 +381,18 @@ fun PlayerHost(
             .testTag(if (fullscreen) "playerFullscreen" else "playerInline"),
     ) {
         // Keep the cover behind the Android subtitle views, including bitmap cues.
-        if (started && session.audioOnly) {
+        val music = started && session.audioOnly && !pip && !locked
+        // 音乐页把外挂字幕当歌词自绘；原生字幕视图在封面下层，留着会被封面挡住
+        val musicUi = music && surfaceActive
+        if (musicUi) {
+            DisposableEffect(session) {
+                session.musicUiActive = true
+                onDispose { session.musicUiActive = false }
+            }
+        }
+        if (music) {
+            ListeningBackdrop(session.mediaPoster.ifBlank { poster })
+        } else if (started && session.audioOnly) {
             AudioVisualLayer(
                 poster = session.mediaPoster.ifBlank { poster },
                 lyric = if (session.subtitleOn) "" else session.currentLyric,
@@ -389,6 +400,20 @@ fun PlayerHost(
             )
         }
         PlayerSurface(session, modifier = Modifier.fillMaxSize(), active = surfaceActive)
+
+        if (music) {
+            MusicPlayer(
+                session = session, cover = session.mediaPoster.ifBlank { poster },
+                title = title, track = episodeName, fullscreen = fullscreen, showBack = showInlineBack,
+                hasPrev = hasPrev, hasNext = hasNext,
+                queue = remember(episodes) { episodes.map { (index, item) -> index to item.name } },
+                selected = episodeIndex, onSelect = onSelectEpisode, onBack = onBack,
+                onPrev = onPrev, onNext = onNext, onExpand = onToggleFullscreen,
+                onRotate = onToggleOrientation, onPip = enterPip, onLock = { locked = true },
+                onOpen = onOpenSheet, onRetry = onPlay,
+            )
+            return@Box
+        }
 
         GestureLayer(
             session = session,

@@ -2,6 +2,7 @@ package com.github.tvbox.osc.mobile.ui.player
 
 import android.content.BroadcastReceiver
 import android.content.Context
+import com.fongmi.vodplus.module.PlaybackSession
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
@@ -137,10 +138,23 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private val main = Handler(Looper.getMainLooper())
     private val watchTimer = PlaybackWatchTimer()
     private var watchTimeActive = false
+    private val fallbackTimer = FallbackTimer()
+    private var playbackStarted = false
     private val ticker = object : Runnable {
         override fun run() {
             updateWatchTime()
             syncProgress()
+            val req = request
+            if (req != null && req.autoplay && !req.isLive && onPlaybackError != null &&
+                (playState == VideoView.STATE_PREPARING || playState == VideoView.STATE_BUFFERING) &&
+                PlaybackPrefs.autoFallback
+            ) {
+                if (fallbackTimer.expired(android.os.SystemClock.elapsedRealtime(), position, playbackStarted, PlaybackPrefs.fallbackWait)) {
+                    onPlaybackError?.invoke(req, position.takeIf { it > 0 } ?: req.startPositionMs)
+                }
+            } else {
+                fallbackTimer.reset()
+            }
             // 会话还在（未结束/未出错）就持续轮询，不依赖 playing，防止状态卡死
             val alive = playState != VideoView.STATE_IDLE &&
                 playState != VideoView.STATE_ERROR &&
@@ -179,13 +193,21 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     var message by mutableStateOf("")
         private set
 
-    /** 出错后过一会儿还在错才提示：本地代理冷启动那次失败通常会被播放器自己重试掉 */
+    private var errorPosition = 0L
+    /** 等待播放器自行恢复短暂错误，再尝试换源。 */
     private val errorWatchdog = Runnable {
         if (videoView.currentPlayState == VideoView.STATE_ERROR) {
             // A failed signed live URL must be resolved again, not opened in a loop.
             if (request?.isLive == true && !liveRecoveryAttempted) {
                 liveRecoveryAttempted = true
                 if (refreshLivePlayback()) return@Runnable
+            }
+            // 点播失败：先交给详情页自动换线路/换站源续播，接手成功就不弹错误
+            val failed = request
+            if (failed != null && !failed.isLive &&
+                onPlaybackError?.invoke(failed, errorPosition) == true
+            ) {
+                return@Runnable
             }
             message = PLAYBACK_ERROR_HINT
         }
@@ -206,6 +228,19 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         private set
     var subtitleOn by mutableStateOf(false)
         private set
+
+    /** 外挂字幕当前行的纯文本；音乐页接管绘制后用于自绘歌词，避免被封面遮挡 */
+    internal var externalSubtitleText by mutableStateOf("")
+        private set
+
+    /** MusicPlayer 显示期间隐藏原生外挂字幕视图，改由音乐页在自身布局里绘制 */
+    internal var musicUiActive: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            updateSubtitleVisibility()
+        }
+
     var subtitleDelay by mutableLongStateOf(0L)
         private set
     var videoDecode by mutableIntStateOf(PlaybackPrefs.videoDecode)
@@ -319,6 +354,13 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     /** 集成功进入 PREPARED 后回调，用于清零线路预载退避计数。 */
     var onEpisodePlaybackReady: (() -> Unit)? = null
 
+    /**
+     * 点播播放失败且确认不是瞬时错误后回调：
+     * 参数为失败的请求与失败时的播放位置（毫秒，续播用）；
+     * 返回 true 表示详情页已接手换线路/换站源，播放器不再弹错误提示。
+     */
+    var onPlaybackError: ((PlayRequest, Long) -> Boolean)? = null
+
     /** 获取当前下一集预载实时状态，供「播放信息」展示。 */
     var preloadStatusProvider: (() -> String)? = null
 
@@ -341,8 +383,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
 
     private var request: PlayRequest? = null
     private var resumePosition = 0L
-    private data class LyricLine(val at: Long, val text: String)
-    private var lyricLines: List<LyricLine> = emptyList()
+    internal data class LyricLine(val at: Long, val text: String)
+    internal var lyricLines by mutableStateOf<List<LyricLine>>(emptyList())
+        private set
+    internal var lyricIndex by mutableIntStateOf(-1)
+        private set
 
     /**
      * Re-entering the same detail page must not restart a still-active stream.
@@ -446,6 +491,9 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             subtitleView,
             FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL),
         )
+        subtitleView.setSubtitleChangeObserver { subtitle ->
+            externalSubtitleText = plainSubtitleText(subtitle?.content)
+        }
         exoSubtitleView.visibility = View.GONE
         host.addView(exoSubtitleView, FrameLayout.LayoutParams(-1, -1))
         // 外挂字幕的留白按画面高度算：转屏、进出全屏后重新算一次
@@ -473,6 +521,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             override fun onPlayStateChanged(state: Int) {
                 // Settle the previous state before completion can start the next episode.
                 updateWatchTime(playing = shouldCountWatchTime(state))
+                if (state == VideoView.STATE_PAUSED || state == VideoView.STATE_ERROR) {
+                    mediaRequest?.reportVpmPlayback(position, false, PlaybackSession.Event.STOP)
+                } else if (state == VideoView.STATE_PLAYING) {
+                    mediaRequest?.reportVpmPlayback(position, false, PlaybackSession.Event.START)
+                }
                 playState = state
                 // 本地代理冷启动时首包可能失败一次，播放器随后自己就播起来了；别把错误留在画面上
                 if (state != VideoView.STATE_ERROR && message == PLAYBACK_ERROR_HINT) message = ""
@@ -480,7 +533,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 // 这里用底层真实状态兜底，否则拖动快进后播放按钮会永远停在暂停
                 playing = state == VideoView.STATE_PLAYING ||
                     (state == VideoView.STATE_BUFFERED && videoView.isPlaying)
-                if (playing) history?.start()
+                if (playing) {
+                    playbackStarted = true
+                    history?.start()
+                }
+                if (state != VideoView.STATE_PREPARING && state != VideoView.STATE_BUFFERING) fallbackTimer.reset()
                 when (state) {
                     VideoView.STATE_PREPARED -> {
                         preloadPreparedOnce = true
@@ -498,6 +555,9 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                     }
                     VideoView.STATE_ERROR -> {
                         val activeReq = request
+                        errorPosition = videoView.currentPosition.takeIf { it > 0 }
+                            ?: position.takeIf { it > 0 }
+                            ?: activeReq?.startPositionMs ?: 0L
                         if (activeReq != null && activeReq.fromPreload && !preloadPreparedOnce && !preloadRecoveryAttempted) {
                             preloadRecoveryAttempted = true
                             message = ""
@@ -506,8 +566,6 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                                 return
                             }
                         }
-                        // 本地代理/分片首包偶尔失败一次，播放器自己会重试成功；
-                        // 先不弹提示，等一会儿确认还是播不起来再报
                         message = ""
                         main.removeCallbacks(errorWatchdog)
                         main.postDelayed(errorWatchdog, 1500L)
@@ -596,9 +654,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         adoptedSeamlessToken = null
         resetSegments()
         manualSeekPosition = -1L
-        segmentResumeAt = if (!request.isLive && PlaybackPrefs.resumeProgress) {
+        segmentResumeAt = if (!request.isLive && (request.recoveringPlayback || PlaybackPrefs.resumeProgress)) {
             request.startPositionMs.coerceAtLeast(0L)
         } else 0L
+        fallbackTimer.reset()
+        playbackStarted = false
         this.request = request
         parseFrom = request.parseFrom.trim()
         canReparse = request.origin != null
@@ -608,6 +668,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         mediaPoster = request.poster.trim()
         singer = request.singer.trim()
         lyricLines = parseLrc(request.lrc)
+        lyricIndex = -1
         currentLyric = ""
         nextLyric = lyricLines.firstOrNull()?.text.orEmpty()
         audioModeOverridden = false
@@ -619,7 +680,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         // 续播定位（历史/收藏点进来）：Room 记录的 playPosition 作为起播位置。
         // 尊重「记忆播放进度」开关；与 doikki 的 URL 缓存 getSavedProgress 互相兜底，
         // PREPARED 时统一 seek（缓存丢了这个仍生效）。切画质分支会再覆盖成当前进度。
-        resumePosition = if (!request.isLive && PlaybackPrefs.resumeProgress) {
+        resumePosition = if (!request.isLive && (request.recoveringPlayback || PlaybackPrefs.resumeProgress)) {
             request.startPositionMs.coerceAtLeast(0L)
         } else {
             0L
@@ -1077,6 +1138,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         }
         if (kind == TrackKind.Subtitle) {
             externalSubtitleUrl = ""
+            externalSubtitleText = ""
             subtitleView.reset()
             aiSubtitleJob?.cancel()
             aiSubtitleJob = null
@@ -1095,6 +1157,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
 
     /** 字幕开关：内挂只切显示，外挂字幕走 SimpleSubtitleView */
     fun showSubtitle(show: Boolean) {
+        // 暂停时重新开启字幕不会收到新的时间回调，保留当前行直到换轨或清屏。
         if (!show) stopSpeechSubtitles(clearCues = true)
         subtitleOn = show
         updateSubtitleVisibility()
@@ -1628,6 +1691,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
                 reportHistoryCompleted()
             }
             progress.saveProgress(progressKey(previous), position)
+            previous.reportVpmPlayback(position, false, PlaybackSession.Event.STOP)
         }
         queuedSeamlessToken = null
         queuedSeamlessRequest = null
@@ -1638,6 +1702,8 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         segmentResumeAt = if (!adopted.isLive && PlaybackPrefs.resumeProgress) {
             adopted.startPositionMs.coerceAtLeast(0L)
         } else 0L
+        fallbackTimer.reset()
+        playbackStarted = true
         this.request = adopted
         parseFrom = adopted.parseFrom.trim()
         canReparse = adopted.origin != null
@@ -1645,6 +1711,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         mediaPoster = adopted.poster.trim()
         singer = adopted.singer.trim()
         lyricLines = parseLrc(adopted.lrc)
+        lyricIndex = -1
         currentLyric = ""
         nextLyric = lyricLines.firstOrNull()?.text.orEmpty()
         lastPreloadHitSummary = adopted.preloadHitSummary
@@ -1730,6 +1797,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         inPipMode = false
         inMiniMode = false
         onCompleted = null
+        onPlaybackError = null
         onRefreshLive = null
         onPreloadTick = null
         onSeamlessAdopted = null
@@ -1812,6 +1880,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     internal fun selectExternalSubtitle(url: String) {
         stopSpeechSubtitles(clearCues = true)
         externalSubtitleUrl = url
+        externalSubtitleText = ""
         subtitleView.text = ""
         subtitleView.setSubtitlePath(url)
         aiSubtitleJob?.cancel()
@@ -2062,7 +2131,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         val useExo = media3Available && videoView.mediaPlayer is ExoPlayer &&
             (externalSubtitleUrl.isBlank() || isPgsSubtitle(externalSubtitleUrl))
         exoSubtitleView.visibility = if (subtitleOn && useExo) View.VISIBLE else View.GONE
-        subtitleView.visibility = if (subtitleOn && !useExo) View.VISIBLE else View.GONE
+        subtitleView.visibility = if (subtitleOn && !useExo && !musicUiActive) View.VISIBLE else View.GONE
     }
 
     private fun clearSubtitleOutput() {
@@ -2074,6 +2143,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         aiSubtitleStatus = ""
         boundSubtitlePlayer = null
         externalSubtitleUrl = ""
+        externalSubtitleText = ""
         subtitleOn = false
         subtitleView.reset()
         exoSubtitleView.clear()
@@ -2260,6 +2330,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
             return
         }
         val currentIndex = lyricLines.indexOfLast { it.at <= at }
+        lyricIndex = currentIndex
         val line = lyricLines.getOrNull(currentIndex)?.text.orEmpty()
         val upcoming = lyricLines.getOrNull(currentIndex + 1)?.text.orEmpty()
         if (line != currentLyric) currentLyric = line
@@ -2525,6 +2596,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         updateWatchTime(playing = false, flush = true)
         if (playing) position = videoView.currentPosition
         videoView.release()
+        mediaRequest?.reportVpmPlayback(position, false, PlaybackSession.Event.STOP)
     }
 
     private fun syncProgress() {
