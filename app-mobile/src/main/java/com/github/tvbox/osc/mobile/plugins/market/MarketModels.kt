@@ -22,6 +22,16 @@ internal data class MarketEntry(
     val moduleId: String = "",
 )
 
+/**
+ * 已安装 VPM 模块的市场兜底图标：按 moduleId 找 kind=vpm 条目，
+ * 只接受解析后为 HTTP(S) 的图标地址（相对路径已在解析目录时 resolve）。
+ */
+internal fun marketVpmIconUrl(entries: List<MarketEntry>, moduleId: String): String? =
+    entries.firstOrNull { entry ->
+        entry.kind == "vpm" && entry.moduleId == moduleId &&
+            (entry.icon.startsWith("https://") || entry.icon.startsWith("http://"))
+    }?.icon
+
 internal data class MarketVersion(
     val version: String,
     val abi: String,

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
@@ -28,11 +29,20 @@ import kotlinx.coroutines.withContext
 
 /**
  * 模块卡片图标：优先模块自带图标（本地文件随签名落盘，HTTP(S) 由宿主加载），
+ * 包内无图标时用市场目录兜底图标缓存（iconFile 已包含），
  * 无图标或加载失败回退默认拼图。与 PluginGlyph 同尺寸（42dp / 圆角 12）。
  */
 @Composable
 internal fun VpmModuleIcon(module: VpmModuleInfo) {
     val context = LocalContext.current
+    // 列表展示无图标模块时触发市场图标预取，缓存落地后 publish 刷新出图。
+    LaunchedEffect(module.id, module.icon, module.iconFile) {
+        if (module.iconFile.isEmpty() &&
+            !module.icon.startsWith("https://") && !module.icon.startsWith("http://")
+        ) {
+            VpmRuntime.prefetchMarketIcons()
+        }
+    }
     val bitmap by produceState<Bitmap?>(null, module.id, module.icon, module.iconFile) {
         value = withContext(Dispatchers.IO) {
             runCatching {

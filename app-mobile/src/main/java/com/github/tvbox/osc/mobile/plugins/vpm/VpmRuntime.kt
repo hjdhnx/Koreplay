@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
@@ -38,18 +39,28 @@ import com.fongmi.vodplus.module.settings.ConfigHost
 import com.fongmi.vodplus.module.settings.SettingsHost
 import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.mobile.extension.ReadingPushes
+import com.github.tvbox.osc.mobile.plugins.market.MarketNetwork
+import com.github.tvbox.osc.mobile.plugins.market.MarketRepository
+import com.github.tvbox.osc.mobile.plugins.market.marketDownloadAddress
+import com.github.tvbox.osc.mobile.plugins.market.marketVpmIconUrl
 import java.io.File
 import java.io.IOException
 import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -76,7 +87,7 @@ data class VpmModuleInfo(
     val navigationMode: String = "default",
     /** manifest icon 原值：模块内相对路径或 HTTP(S) 地址，空为未声明。 */
     val icon: String = "",
-    /** 本地图标已落盘的绝对路径（模块目录内），无则为空。 */
+    /** 本地图标已落盘的绝对路径（模块目录内，或市场兜底图标缓存），无则为空。 */
     val iconFile: String = "",
 )
 
@@ -139,6 +150,10 @@ object VpmRuntime {
     private const val TAG = "VpmRuntime"
     private const val MAX_ARCHIVE_BYTES = 512L * 1024 * 1024
     private const val LOG_LIMIT = 200
+    // 市场图标兜底：包内无图标的模块按 moduleId 取市场目录图标缓存到本地。
+    private const val MARKET_ICON_MAX_BYTES = 2L * 1024 * 1024
+    private const val MARKET_ICON_FRESH_MS = 7L * 24 * 60 * 60 * 1000
+    private const val MARKET_ICON_RETRY_MS = 60L * 1000
 
     private lateinit var app: Context
     private val lock = Any()
@@ -200,6 +215,10 @@ object VpmRuntime {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val moduleListeners = CopyOnWriteArrayList<Runnable>()
+    private val marketIconScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val marketIconFetching = AtomicBoolean(false)
+    @Volatile
+    private var marketIconAttemptAt = 0L
 
     private val _defaultHomeId = MutableStateFlow<String?>(null)
     /** 用户选择的默认首页皮肤模块 id；null 表示官方首页。 */
@@ -299,6 +318,8 @@ object VpmRuntime {
             runCatching { fonts.restoreCurrent() }
             refreshMediaSources()
             updateDynamicShortcut()
+            // 包内无图标的模块后台预取市场图标，不等用户逛市场页。
+            prefetchMarketIcons()
         }
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
@@ -457,7 +478,7 @@ object VpmRuntime {
             categories = categoriesOf(manifest),
             navigationMode = navigationModeOf(manifest),
             icon = manifest.icon,
-            iconFile = localIconFile(record)?.absolutePath ?: "",
+            iconFile = effectiveIconFile(record)?.absolutePath ?: "",
         )
     }
 
@@ -468,6 +489,115 @@ object VpmRuntime {
         val dir = moduleDir(record).canonicalFile
         val file = File(dir, icon).canonicalFile
         return file.takeIf { it.path.startsWith(dir.path + File.separator) && it.isFile }
+    }
+
+    private fun hasHttpIcon(record: Record): Boolean =
+        record.manifest.icon.startsWith("http://") || record.manifest.icon.startsWith("https://")
+
+    /** 包内无本地图标、manifest 也不是 HTTP 图标时，才需要市场图标兜底。 */
+    private fun needsMarketIcon(record: Record): Boolean =
+        localIconFile(record) == null && !hasHttpIcon(record)
+
+    /** 兜底图标缓存文件：文件名取 moduleId 的 SHA-256，防路径穿越。 */
+    private fun marketIconCacheFile(moduleId: String): File {
+        val name = MessageDigest.getInstance("SHA-256")
+            .digest(moduleId.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        return File(root(), "market-icons/$name.img")
+    }
+
+    private fun marketIconFile(record: Record): File? =
+        marketIconCacheFile(record.id).takeIf {
+            it.isFile && it.length() in 1..MARKET_ICON_MAX_BYTES
+        }
+
+    /**
+     * 实际展示图标：包内本地图标优先；没有且非 HTTP 图标时用市场兜底缓存。
+     * 已安装列表、任务卡片、桌面快捷方式统一走这里。
+     */
+    private fun effectiveIconFile(record: Record): File? =
+        localIconFile(record) ?: if (hasHttpIcon(record)) null else marketIconFile(record)
+
+    /**
+     * 后台预取无图标模块的市场图标：优先本地缓存目录，缺条目时按用户
+     * 市场源/加速前缀拉取目录；下载限 2 MiB、校验可解码、原子落盘，
+     * 7 天内不重复下载。失败只记日志、保留旧缓存，不弹窗不崩溃。
+     * [force] 用于用户点「桌面入口」等明确动作，跳过失败重试间隔。
+     */
+    internal fun prefetchMarketIcons(force: Boolean = false) {
+        if (!::app.isInitialized) return
+        if (!marketIconFetching.compareAndSet(false, true)) return
+        marketIconScope.launch {
+            try {
+                fetchMarketIcons(force)
+            } catch (error: Throwable) {
+                log("host", "市场图标兜底失败：${error.javaClass.simpleName}")
+            } finally {
+                marketIconFetching.set(false)
+            }
+        }
+    }
+
+    private suspend fun fetchMarketIcons(force: Boolean) {
+        val now = System.currentTimeMillis()
+        val targets = synchronized(lock) {
+            records.values.filter { needsMarketIcon(it) }
+        }
+        if (targets.isEmpty()) return
+        val wanted = targets.filter { record ->
+            val cache = marketIconFile(record)
+            cache == null || now - cache.lastModified() >= MARKET_ICON_FRESH_MS
+        }
+        if (wanted.isEmpty()) return
+        if (!force && now - marketIconAttemptAt < MARKET_ICON_RETRY_MS) return
+        val repository = MarketRepository(app)
+        val source = repository.sourceUrl
+        if (source.isBlank()) return
+        marketIconAttemptAt = now
+        var catalog = repository.cachedCatalog()
+        fun iconUrl(moduleId: String): String? =
+            catalog?.let { marketVpmIconUrl(it.entries, moduleId) }
+        if (catalog == null || wanted.any { iconUrl(it.id) == null }) {
+            runCatching { repository.loadCatalog(source, repository.proxyPrefix) }
+                .onSuccess { catalog = it }
+                .onFailure { log("host", "市场目录拉取失败，图标兜底用缓存：${it.javaClass.simpleName}") }
+        }
+        val network = MarketNetwork()
+        val downloaded = mutableListOf<String>()
+        for (record in wanted) {
+            val url = iconUrl(record.id) ?: continue
+            runCatching {
+                val directory = marketIconCacheFile(record.id).parentFile
+                    ?: error("图标缓存目录无效")
+                val temporary = network.download(
+                    marketDownloadAddress(url, repository.proxyPrefix),
+                    directory,
+                    MARKET_ICON_MAX_BYTES,
+                ) { _, _ -> }
+                try {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(temporary.absolutePath, bounds)
+                    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "市场图标无法解码" }
+                    java.nio.file.Files.move(
+                        temporary.toPath(),
+                        marketIconCacheFile(record.id).toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    )
+                } finally {
+                    temporary.delete()
+                }
+            }.onSuccess {
+                downloaded += record.id
+            }.onFailure {
+                log(record.id, "市场图标下载失败，保留旧缓存：${it.javaClass.simpleName}")
+            }
+        }
+        if (downloaded.isNotEmpty()) {
+            // 列表自动出图；已钉桌面的旧快捷方式换成兜底图标，不用删掉重加。
+            publish()
+            val ids = downloaded.toSet()
+            mainHandler.post { refreshPinnedDesktopShortcuts(ids) }
+        }
     }
 
     private fun navigationModeOf(manifest: ModuleManifest): String =
@@ -730,6 +860,8 @@ object VpmRuntime {
                         }
                     }
                     publish()
+                    // 新装/更新的无图标模块立即预取市场图标。
+                    prefetchMarketIcons(force = true)
                 } catch (error: Exception) {
                     log(manifest.id, "安装失败：${error.message ?: error.javaClass.simpleName}")
                     throw error
@@ -1934,6 +2066,11 @@ object VpmRuntime {
      */
     fun requestDesktopShortcut(context: Context, moduleId: String): Boolean {
         val record = synchronized(lock) { records[moduleId] } ?: return false
+        // 兜底图标还没缓存好时先触发下载；就绪后 refreshPinnedDesktopShortcuts
+        // 会把刚钉/已钉的快捷方式换成新图标。
+        if (needsMarketIcon(record) && marketIconFile(record) == null) {
+            prefetchMarketIcons(force = true)
+        }
         val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
         if (!manager.isRequestPinShortcutSupported) return false
         val info = desktopShortcutInfo(context, record) ?: return false
@@ -1970,14 +2107,17 @@ object VpmRuntime {
     /**
      * 迁移已钉桌面的旧模块快捷方式：intent 还没有 NEW_DOCUMENT 标志的，
      * 用新 intent updateShortcuts 刷新，用户不用删掉重加。无旧的直接跳过。
+     * [iconModuleIds] 非空时，这些模块的已钉快捷方式一并刷新，
+     * 把市场兜底图标换上去（旧快捷方式可能是应用图标）。
      */
-    private fun refreshPinnedDesktopShortcuts() {
+    private fun refreshPinnedDesktopShortcuts(iconModuleIds: Set<String> = emptySet()) {
         if (!::app.isInitialized) return
         runCatching {
             val manager = app.getSystemService(ShortcutManager::class.java) ?: return
             val stale = manager.pinnedShortcuts.filter { info ->
                 info.id.startsWith("vpm_desktop_") &&
-                    ((info.intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_NEW_DOCUMENT) == 0
+                    (((info.intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_NEW_DOCUMENT) == 0 ||
+                        info.id.removePrefix("vpm_desktop_") in iconModuleIds)
             }
             if (stale.isEmpty()) return
             val updates = stale.mapNotNull { info ->
@@ -1990,16 +2130,16 @@ object VpmRuntime {
         }.onFailure { log("host", "桌面快捷方式迁移失败：${it.javaClass.simpleName}") }
     }
 
-    /** 模块本地图标 Bitmap（任务卡片用），无本地图标返回 null。 */
+    /** 模块图标 Bitmap（任务卡片用）：包内本地图标或市场兜底缓存，无则返回 null。 */
     internal fun moduleIconBitmap(moduleId: String): Bitmap? {
         val record = synchronized(lock) { records[moduleId] } ?: return null
-        return runCatching { localIconFile(record)?.let { decodeSampledIcon(it) } }
+        return runCatching { effectiveIconFile(record)?.let { decodeSampledIcon(it) } }
             .getOrNull()
     }
 
-    /** 桌面快捷方式图标：优先模块自带本地图标，拿不到回退应用图标。 */
+    /** 桌面快捷方式图标：模块自带本地图标或市场兜底缓存，拿不到回退应用图标。 */
     private fun moduleIcon(context: Context, record: Record): Icon {
-        val bitmap = localIconFile(record)?.let { decodeSampledIcon(it) }
+        val bitmap = effectiveIconFile(record)?.let { decodeSampledIcon(it) }
         return if (bitmap != null) Icon.createWithBitmap(bitmap) else appIcon(context)
     }
 
