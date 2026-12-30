@@ -182,3 +182,17 @@
   模块引擎保证。停用、卸载、换包关闭该模块全部会话。没有已
   启用 browser 模块时不提供会话，宿主保持原有 WebView 链路，
   不伪造隔离。
+
+## b44：上游合并、去下载统计、插件版本号解耦
+
+- 合并上游 Koreplay 至 2982dacd（同步点 e131b6e 后 11 提交：收藏改名+TMDB、
+  设置搜索、T4 误判修复、设置滚动优化、冷启动/插件校验提速、首页扫描优化、
+  直播节目表按需加载等），冲突两边保留（seed 预装、默认自有市场源、VPM）。
+- 去掉上游插件市场下载计数上报：不解析 catalog 的 statsEndpoint、不发上报
+  请求，删除 MarketStatsTest、tools/market-stats-worker 与 README/website
+  流量统计卡片；鲸落影视不向官方统计域名上报任何数据。
+- 市场插件版本号与构建批次解耦：ijk/node/zhuiju/nodeprojects/ssh/webpages/
+  demo/comic/novel/audio 的版本读 tools/plugin-api/fork-plugin-versions.json，
+  插件代码有改动时才手动 bump 对应版本，没改不涨（用户不再每版被提示更新）；
+  seed 插件（ui/media3/java/quickjs/python）与本体仍跟批次版。本批仅
+  zhuiju、nodeprojects 因上游 PluginEntry 改动涨至 1.0.44，其余市场插件停 1.0.43。

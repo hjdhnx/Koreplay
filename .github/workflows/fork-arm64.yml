@@ -115,10 +115,18 @@ jobs:
           with open("tools/plugin-api/versions.json", encoding="utf-8") as f:
               versions = json.load(f)
           versions["hostVersion"] = version
+          # seed 插件随 APK 内置、跟批次版升级；市场插件用独立版本号
+          # （tools/plugin-api/fork-plugin-versions.json），代码没改不涨版，
+          # 避免用户每版都被提示更新大包。
+          seed = {"ui", "media3", "java", "quickjs", "python"}
+          with open("tools/plugin-api/fork-plugin-versions.json", encoding="utf-8") as f:
+              market_versions = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
           for group in ("plugins", "extensions"):
-              for info in versions.get(group, {}).values():
+              for pid, info in versions.get(group, {}).items():
+                  plugin_version = version if pid in seed else market_versions[pid]
                   for abi in info.get("versions", {}):
-                      info["versions"][abi] = version
+                      info["versions"][abi] = plugin_version
+                  print(pid, plugin_version)
           os.makedirs("build", exist_ok=True)
           with open("build/fork-versions.json", "w", encoding="utf-8") as f:
               json.dump(versions, f, indent=2)

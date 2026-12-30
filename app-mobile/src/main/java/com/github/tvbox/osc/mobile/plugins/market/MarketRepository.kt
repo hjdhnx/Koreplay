@@ -47,7 +47,7 @@ internal class MarketRepository(private val context: Context) {
     private val preferences = context.getSharedPreferences("plugin-market", Context.MODE_PRIVATE)
     private val cache = File(context.noBackupFilesDir, "market/catalog.json")
     private val cacheLock = Any()
-    private val network = MarketNetwork()
+    private val network by lazy { MarketNetwork() }
     // 内置 JLPlay 自有市场源（插件与本体同签名）：从未设置过时用它，用户改成自己的或清空都以用户为准。
     val sourceUrl: String get() = preferences.getString("source", null) ?: DEFAULT_SOURCE_URL
     val proxyPrefix: String get() = preferences.getString("proxy", "").orEmpty()
@@ -97,17 +97,19 @@ internal class MarketRepository(private val context: Context) {
         val packageCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else @Suppress("DEPRECATION") packageInfo.versionCode.toLong()
         val identity = resolveMarketHostIdentity(host, packageCode, BuildConfig.DEBUG,
             BuildConfig.HOST_COMPONENT_VERSION, BuildConfig.HOST_COMPONENT_VERSION_CODE.toLong())
+        val installed = PluginPackageInstaller.installedPlugins(context)
         val guards = linkedMapOf<String, String>()
+        val guardPath = Regex("lib/([^/]+)/libmobile_guard\\.so")
         host?.optJSONArray("files")?.let { files ->
             for (index in 0 until files.length()) {
                 val item = files.getJSONObject(index)
-                val match = Regex("lib/([^/]+)/libmobile_guard\\.so").matchEntire(item.optString("path"))
+                val match = guardPath.matchEntire(item.optString("path"))
                 if (match != null) guards[match.groupValues[1]] = item.getString("sha256")
             }
         }
         return current.copy(
-            installedVersions = installedVersionHints() +
-                PluginPackageInstaller.installedPlugins(context).associate { it.id to it.version } +
+            installedVersions = installedVersionHints(installed.mapTo(hashSetOf()) { it.file }) +
+                installed.associate { it.id to it.version } +
                 VpmRuntime.modules.value.associate { it.id to it.version },
             hostVersion = identity.version,
             hostVersionCode = identity.versionCode,
@@ -126,9 +128,9 @@ internal class MarketRepository(private val context: Context) {
 
     /** Retain update hints when a host upgrade makes an installed plugin's old ABI contract unusable.
      * These local manifest values are display metadata only; every installation still validates its signature and contracts. */
-    private fun installedVersionHints(): Map<String, String> {
+    private fun installedVersionHints(known: Set<File>): Map<String, String> {
         val versions = linkedMapOf<String, String>()
-        File(context.noBackupFilesDir, "plugins").listFiles { file -> file.isFile && file.name.endsWith(".koreplugin") }
+        File(context.noBackupFilesDir, "plugins").listFiles { file -> file !in known && file.isFile && file.name.endsWith(".koreplugin") }
             ?.forEach { file -> runCatching {
                 ZipFile(file).use { zip ->
                     val item = zip.getEntry("plugin.json") ?: return@use
@@ -445,13 +447,14 @@ internal fun readMarketHostIdentity(context: Context): MarketHostIdentity {
         BuildConfig.HOST_COMPONENT_VERSION, BuildConfig.HOST_COMPONENT_VERSION_CODE.toLong())
 }
 
-private fun readMarketProtection(context: Context): JSONObject? = runCatching {
-    ZipFile(context.applicationInfo.sourceDir).use { apk ->
-        val entry = apk.getEntry("assets/koreplay/protection.json") ?: return@use null
-        require(entry.size in 1..4L * 1024 * 1024)
-        apk.getInputStream(entry).use { JSONObject(it.reader(Charsets.UTF_8).readText()) }
-    }
-}.getOrNull()
+private fun readMarketProtection(context: Context): JSONObject? =
+    com.github.tvbox.osc.mobile.security.ReleaseIntegrity.manifest ?: runCatching {
+        ZipFile(context.applicationInfo.sourceDir).use { apk ->
+            val entry = apk.getEntry("assets/koreplay/protection.json") ?: return@use null
+            require(entry.size in 1..4L * 1024 * 1024)
+            apk.getInputStream(entry).use { JSONObject(it.reader(Charsets.UTF_8).readText()) }
+        }
+    }.getOrNull()
 
 /** The product versionName (for example 1.6.0) never identifies the separately released host component. */
 internal fun resolveMarketHostIdentity(protection: JSONObject?, packageVersionCode: Long, debug: Boolean,
