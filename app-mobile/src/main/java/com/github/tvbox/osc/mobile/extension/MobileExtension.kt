@@ -226,6 +226,12 @@ fun deepLinkScheme(context: android.content.Context): String = when {
 
 /** 扩展登记的全部内容；界面插件按需读取 */
 class ExtensionRegistry {
+    private val features = mutableMapOf<Class<*>, Any>()
+
+    /** Optional UI contracts. The host never links the implementation class. */
+    fun <T : Any> registerFeature(type: Class<T>, feature: T) { features[type] = feature }
+    fun <T : Any> feature(type: Class<T>): T? = type.cast(features[type])
+
     private val settings = ArrayList<SettingsEntry>()
     private val pages = ArrayList<ExtensionPage>()
     private val tabs = ArrayList<NavTab>()
@@ -292,6 +298,7 @@ class ExtensionRegistry {
     }
 
     internal fun addAll(other: ExtensionRegistry) {
+        features.putAll(other.features)
         settings += other.settings
         pages += other.pages
         tabs += other.tabs

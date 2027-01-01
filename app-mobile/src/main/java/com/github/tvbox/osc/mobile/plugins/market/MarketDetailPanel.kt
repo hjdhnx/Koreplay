@@ -139,7 +139,7 @@ internal fun MarketDetailPanel(
             }
 
             ExpandablePluginDescription(
-                text = entry.description,
+                text = entry.description.ifBlank { pluginDefaultDescription(entry.id) },
                 stateKey = "market-detail:${entry.kind}:${entry.id}",
                 collapsedLines = 6,
                 fontSize = 13.sp,

@@ -598,7 +598,7 @@ private fun MarketEntryCard(
                     if (entry.kind == "vpm") PluginChip("模块", tone = PluginTone.Accent)
                 }
                 ExpandablePluginDescription(
-                    text = entry.description,
+                    text = entry.description.ifBlank { pluginDefaultDescription(entry.id) },
                     stateKey = "market-card:${entry.kind}:${entry.id}",
                     collapsedLines = 2,
                     fontSize = 12.sp,
